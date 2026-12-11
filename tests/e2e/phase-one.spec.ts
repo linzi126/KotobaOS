@@ -21,7 +21,7 @@ test('手机收录、重开、离线、导出和跨浏览器上下文恢复', as
   const pendingDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: '下载 JSON 备份' }).click()
   const filePath = await (await pendingDownload).path()
-  const migrated = await browser.newContext({ baseURL: 'http://127.0.0.1:3000' })
+  const migrated = await browser.newContext({ baseURL: 'http://127.0.0.1:3107' })
   try {
     const restored = await migrated.newPage()
     await restored.goto('/#/backup')

@@ -4,7 +4,6 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
 import Home from './views/Home.vue'
-import Inbox from './views/Inbox.vue'
 import Backup from './views/Backup.vue'
 import './style.css'
 
@@ -12,7 +11,10 @@ const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', component: Home },
-    { path: '/inbox', component: Inbox },
+    { path: '/inbox', component: () => import('./views/Inbox.vue') },
+    { path: '/inbox/:id', component: () => import('./views/Organize.vue') },
+    { path: '/library', component: () => import('./views/Library.vue') },
+    { path: '/scenes', component: () => import('./views/Library.vue'), props: { scene: true } },
     { path: '/backup', component: Backup },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

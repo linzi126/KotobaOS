@@ -2,6 +2,7 @@
 import { ref, watchEffect } from 'vue'
 import { liveQuery } from 'dexie'
 import { db } from '../data/db'
+import { importRawFile, parseRawFile } from '../data/organize'
 import type { Inbox } from '../data/model'
 
 const page = ref(0)
@@ -11,6 +12,36 @@ const failed = ref(false)
 const status: Record<Inbox['status'], string> = {
   pending: '待整理', processing: '整理中', review: '待确认', filed: '已入库', failed: '处理失败',
 }
+const pending = ref<{ name: string; entries: Awaited<ReturnType<typeof parseRawFile>> }>()
+const message = ref('')
+const importing = ref(false)
+
+async function previewFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  importing.value = true
+  pending.value = undefined
+  message.value = ''
+  try { pending.value = { name: file.name, entries: await parseRawFile(file) } }
+  catch (error) { message.value = error instanceof Error ? error.message : '文件解析失败。' }
+  finally { importing.value = false }
+}
+
+async function confirmImport() {
+  if (!pending.value || importing.value) return
+  importing.value = true
+  message.value = ''
+  try {
+    const count = await importRawFile(pending.value.name, pending.value.entries)
+    pending.value = undefined
+    page.value = 0
+    message.value = '已收录 ' + count + ' 条原文。'
+  } catch { message.value = '导入失败，原有数据未变更。' }
+  finally { importing.value = false }
+}
+
 watchEffect(onCleanup => {
   const offset = page.value * pageSize
   const subscription = liveQuery(() => db.transaction('r', db.inbox, async () => ({
@@ -27,6 +58,19 @@ watchEffect(onCleanup => {
 <template>
   <div class="page-heading"><h1>收件箱</h1><p class="muted">已保存的日语原文和出处。</p></div>
   <RouterLink class="action-link" to="/">收录新内容</RouterLink>
+  <details class="panel workflow">
+    <summary>批量导入原文</summary>
+    <p class="muted">TXT 每行一条。CSV 使用 raw 和可选 source 列。JSON 为原文字符串或含 raw、source 的对象数组。</p>
+    <label for="raw-file">选择原文文件</label>
+    <input id="raw-file" type="file" accept=".txt,.csv,.json" :disabled="importing" @change="previewFile">
+    <template v-if="pending">
+      <h2>导入预览</h2><p>{{ pending.name }} · {{ pending.entries.length }} 条</p>
+      <ul><li v-for="(item, index) in pending.entries.slice(0, 5)" :key="index" class="raw-text">{{ item.raw }}</li></ul>
+      <button type="button" :disabled="importing" @click="confirmImport">确认导入原文</button>
+      <button type="button" class="secondary" :disabled="importing" @click="pending = undefined">取消</button>
+    </template>
+    <p v-if="message" role="status">{{ message }}</p>
+  </details>
   <p v-if="failed" role="alert">无法读取收件箱。</p>
   <p v-else-if="!result">读取中…</p>
   <p v-else-if="!result.total" class="panel inbox-row">收件箱为空。可先保存一条日语内容。</p>
@@ -35,6 +79,7 @@ watchEffect(onCleanup => {
       <div class="metadata"><span>{{ status[entry.status] }}</span><time :datetime="entry.createdAt">{{ new Date(entry.createdAt).toLocaleString() }}</time></div>
       <p lang="ja" class="raw-text">{{ entry.raw }}</p>
       <p v-if="entry.source" class="muted">{{ entry.source }}</p>
+      <RouterLink v-if="entry.status !== 'filed'" :to="'/inbox/' + entry.id">整理这条原文</RouterLink>
     </article>
     <div v-if="result.total > pageSize" class="pager">
       <button class="secondary" type="button" :disabled="page === 0" @click="page--">上一页</button>

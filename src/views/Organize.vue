@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { db } from '../data/db'
+import { confirmCandidates, draft, kinds, taxonomy, type Candidate } from '../data/organize'
+import { makePrompt, parseCandidates } from '../data/ai'
+import type { Inbox, KnowledgeItem } from '../data/model'
+
+const route = useRoute()
+const router = useRouter()
+const entry = ref<Inbox>()
+const loading = ref(true)
+const rows = ref<{ candidate: Candidate; selected: boolean; mergeId: string; matches: KnowledgeItem[] }[]>([])
+const input = ref('')
+const busy = ref(false)
+const message = ref('')
+const provenance = ref<'local' | 'ai'>('local')
+const knownLabels = new Set(taxonomy.flatMap(tag => [tag.label, ...tag.aliases]))
+const ai = ref(false)
+
+async function lookup(row: typeof rows.value[number]) {
+  row.mergeId = ''
+  row.matches = await db.knowledge.where('expression').equals(row.candidate.expression.trim().normalize('NFC')).toArray()
+}
+
+async function setRows(candidates: Candidate[]) {
+  rows.value = candidates.map(candidate => ({ candidate, selected: true, mergeId: '', matches: [] }))
+  await Promise.all(rows.value.map(lookup))
+}
+
+watch(() => route.params.id, async id => {
+  loading.value = true
+  try {
+    entry.value = await db.inbox.get(String(id))
+    if (entry.value && entry.value.status !== 'filed') {
+      const { raw, id, source } = entry.value
+      await setRows([draft(raw, id, source)])
+    }
+  } catch { message.value = '无法读取原文。' }
+  finally { loading.value = false }
+}, { immediate: true })
+
+async function split() {
+  if (!entry.value) return
+  const { raw, id, source } = entry.value
+  provenance.value = 'local'
+  message.value = ''
+  try { await setRows(raw.split(/\r?\n/).filter(line => line.trim()).map(line => draft(line, id, source))) }
+  catch { message.value = '无法完成重复检查，请重试。' }
+}
+
+async function importAI() {
+  if (!entry.value) return
+  try {
+    const candidates = parseCandidates(input.value, entry.value.id)
+    await setRows(candidates)
+    provenance.value = 'ai'
+    message.value = '已载入候选，请检查读音、释义和标签后确认。'
+  } catch (error) { message.value = error instanceof Error ? error.message : '候选无效。' }
+}
+
+async function save() {
+  if (!entry.value || busy.value) return
+  busy.value = true
+  message.value = ''
+  try {
+    await confirmCandidates(entry.value.id, rows.value.filter(row => row.selected), provenance.value)
+    await router.push('/library')
+  } catch (error) { message.value = error instanceof Error ? error.message : '入库失败，原文已保留。' }
+  finally { busy.value = false }
+}
+</script>
+
+<template>
+  <div class="page-heading"><h1>整理原文</h1><RouterLink to="/inbox">返回收件箱</RouterLink></div>
+  <p v-if="loading">读取中…</p>
+  <p v-else-if="!entry">找不到这条原文。</p>
+  <template v-else>
+    <section class="panel">
+      <h2>已保存的原文</h2>
+      <p lang="ja" class="raw-text">{{ entry.raw }}</p>
+      <p v-if="entry.source" class="muted">{{ entry.source }}</p>
+      <p v-if="entry.status === 'filed'">这条原文已入库。<RouterLink to="/library">查看知识库</RouterLink></p>
+      <template v-else>
+        <button type="button" class="secondary" :disabled="busy" @click="split">按行提取候选</button>
+        <details class="workflow" @toggle="ai = ($event.target as HTMLDetailsElement).open">
+          <summary>用 AI 补全（手动复制）</summary>
+          <p class="muted">以下提示包含原文。只在你确认内容可以外发时，复制到你选择的服务。</p>
+          <label for="organize-prompt">整理提示</label>
+          <textarea id="organize-prompt" :value="ai ? makePrompt(entry) : ''" rows="5" readonly></textarea>
+          <label for="organize-json">候选 JSON</label>
+          <textarea id="organize-json" v-model="input" rows="4" spellcheck="false"></textarea>
+          <button type="button" :disabled="busy || !input.trim()" @click="importAI">验证并预览</button>
+        </details>
+      </template>
+    </section>
+    <form v-if="entry.status !== 'filed'" @submit.prevent="save">
+      <fieldset :disabled="busy">
+        <legend>候选知识</legend>
+        <section v-for="(row, index) in rows" :key="index" class="panel candidate">
+          <label class="check"><input v-model="row.selected" type="checkbox"> 收录候选 {{ index + 1 }}</label>
+          <label :for="'expression-' + index">日语表达</label>
+          <input :id="'expression-' + index" v-model="row.candidate.expression" lang="ja" @change="lookup(row)">
+          <div class="form-grid">
+            <label>知识类型<select v-model="row.candidate.kind" @change="row.mergeId = ''"><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
+            <label>假名<input v-model="row.candidate.kana" lang="ja" @change="row.mergeId = ''"></label>
+          </div>
+          <div v-for="(meaning, meaningIndex) in row.candidate.meanings" :key="meaningIndex" class="form-grid">
+            <label>中文释义<input v-model="meaning.zh"></label>
+            <label>日语释义<input v-model="meaning.ja" lang="ja"></label>
+            <label>词义备注<input v-model="meaning.qualifier"></label>
+          </div>
+          <button class="secondary" type="button" @click="row.candidate.meanings.push({ zh: '', ja: '', qualifier: '' })">添加释义</button>
+          <fieldset class="tag-picker">
+            <legend>多维标签</legend>
+            <label v-for="tag in taxonomy" :key="tag.id" class="check"><input v-model="row.candidate.tags" type="checkbox" :value="tag.label"> {{ tag.label }}</label>
+          </fieldset>
+          <p v-if="row.candidate.tags.some(tag => !knownLabels.has(tag))" class="muted">未匹配到标准标签的建议不会入库。</p>
+          <ul v-if="row.candidate.examples.length"><li v-for="(example, n) in row.candidate.examples" :key="n"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</li></ul>
+          <label v-if="row.matches.length">发现同形表达，请确认是否同义
+            <select v-model="row.mergeId">
+              <option value="">另存为独立知识点</option>
+              <option v-for="match in row.matches" :key="match.id" :value="match.id" :disabled="match.kind !== row.candidate.kind">
+                记为再次遇见 · {{ match.expression }} {{ match.kana }} {{ match.zh || match.ja || '（无释义）' }}
+              </option>
+            </select>
+          </label>
+        </section>
+        <button type="submit" :disabled="busy || !rows.some(row => row.selected)">确认所选候选入库</button>
+      </fieldset>
+    </form>
+  </template>
+  <p v-if="message" class="notice" role="status">{{ message }}</p>
+</template>
