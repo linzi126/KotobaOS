@@ -88,6 +88,18 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   await page.getByRole('link', { name: '统计', exact: true }).click()
   await expect(page.getByRole('heading', { name: '学习统计' })).toBeVisible()
   await expect(page.getByText('50%（1/2）')).toBeVisible()
+  const trend = page.getByRole('region', { name: '近 14 日新增与复习' })
+  await expect(trend.locator('canvas')).toBeVisible()
+  await expect(trend.locator('.metric-new dd')).toHaveText('2条')
+  await expect(trend.locator('.metric-review dd')).toHaveText('1次')
+  await page.getByRole('button', { name: '主题 · 跟随系统' }).click()
+  await page.getByRole('button', { name: '主题 · 浅色' }).click()
+  await expect.poll(() => trend.evaluate(el => getComputedStyle(el).getPropertyValue('--trend-review').trim())).toBe('#45cfb5')
+  const desktopWidth = 1200
+  await page.setViewportSize({ width: desktopWidth, height: 900 })
+  await expect.poll(() => trend.locator('canvas').evaluate(canvas => canvas.getBoundingClientRect().width)).toBeGreaterThan(800)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
   await page.getByText('按日查看数据').click()
   await expect(page.locator('tbody tr')).toHaveCount(14)
   await page.evaluate(async () => {
@@ -119,4 +131,15 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   await expect(page.locator('article')).toHaveCount(1)
   await expect(page.getByText('第 2 页')).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+})
+
+
+test('学习趋势无记录时显示空状态且可查看每日明细', async ({ page }) => {
+  await page.goto('/#/analytics')
+  const trend = page.getByRole('region', { name: '近 14 日新增与复习' })
+  await expect(trend.getByText('近 14 天还没有学习活动')).toBeVisible()
+  await expect(trend.locator('canvas')).toHaveCount(0)
+  await trend.getByText('按日查看数据').click()
+  await expect(trend.locator('tbody tr')).toHaveCount(14)
+  await expect(trend.locator('tbody tr').last().locator('td')).toHaveText(['0', '0'])
 })
