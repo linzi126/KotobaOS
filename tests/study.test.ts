@@ -98,4 +98,19 @@ describe('专项练习', () => {
     expect(await db.table('mistakes').count()).toBe(1)
     expect(await db.table('attempts').count()).toBe(3)
   })
+  it('从真实例句生成听写和听力填空，保存逐字判分和释义自评', async () => {
+    const itemId = await add('納期', 'のうき', '交期')
+    await db.table('examples').add({ id: 'example', itemId, ja: '納期を確認します。', zh: '确认交期。', source: '工作' })
+    const item = (await db.knowledge.get(itemId))!
+    expect(makePractice({ ...item, kind: 'grammar', expression: '～にほかならない' }, 'grammarCloze', ['努力の結果にほかならない。'])).toMatchObject({ prompt: '努力の結果＿＿＿。', answers: ['にほかならない'] })
+    expect(makePractice({ ...item, collocations: ['納期を守る'] }, 'collocation')?.audio).toBe('納期を守る')
+    expect(makePractice({ ...item, kind: 'context', context: '納期は明日です。資料を確認します。' }, 'passage')?.audio).toContain('資料')
+    expect((await recordPractice(itemId, 'listeningCloze', '納期', db)).correct).toBe(true)
+    const result = await recordPractice(itemId, 'sentence', '納期を確認します', db)
+    expect(result.correct).toBe(true)
+    expect((await recordPractice(itemId, 'sentence', '納期を確認した', db)).differences?.some(change => change.kind !== 'same')).toBe(true)
+    expect((await recordPractice(itemId, 'zhMeaning', '交货日期', db))).toMatchObject({ correct: null, reference: '交期' })
+    expect(await db.table('mistakes').count()).toBe(1)
+  })
+
 })

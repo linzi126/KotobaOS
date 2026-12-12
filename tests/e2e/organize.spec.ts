@@ -20,7 +20,7 @@ test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
     schemaVersion: 1,
     items: [{
       inboxId, expression: '切り戻す', kind: 'word', kana: 'きりもどす',
-      meanings: [{ zh: '回滚', ja: '', qualifier: '系统运维' }, { zh: '恢复旧版本', ja: '', qualifier: '' }], tags: ['系统运维', 'IT'], examples: [],
+      meanings: [{ zh: '回滚', ja: '', qualifier: '系统运维' }, { zh: '恢复旧版本', ja: '', qualifier: '' }], tags: ['系统运维', 'IT'], examples: [{ ja: '旧版に切り戻す。', zh: '回滚到旧版本。' }],
     }],
   }))
   await page.getByRole('button', { name: '验证并预览' }).click()
@@ -46,6 +46,13 @@ test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
   await page.getByRole('button', { name: '显示假名' }).click()
   await expect(page.locator('article rt')).toHaveText('きりもどす')
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+  await page.goto('/#/practice')
+  await page.getByLabel('题型').selectOption('sentence')
+  await expect(page.getByRole('heading', { name: '听音后写出完整例句' })).toBeVisible()
+  await expect(page.getByText('旧版に切り戻す。')).toHaveCount(0)
+  await page.getByLabel('你的答案').fill('旧版に切り戻す')
+  await page.getByRole('button', { name: '提交答案' }).click()
+  await expect(page.getByRole('status')).toContainText('回答正确')
 })
 
 test('场景统计、专项错题记录与主题持久化', async ({ page }) => {

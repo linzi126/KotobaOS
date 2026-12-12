@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
-import { makePractice, practiceModes, recordPractice, type PracticeMode } from '../data/practice'
+import { makePractice, practiceExamples, practiceModes, recordPractice, usesPracticeExamples, type PracticeMode } from '../data/practice'
 import type { KnowledgeItem } from '../data/model'
 
 const route = useRoute()
@@ -13,7 +13,40 @@ const response = ref('')
 const result = ref<Awaited<ReturnType<typeof recordPractice>>>()
 const error = ref('')
 const busy = ref(false)
-const question = computed(() => item.value && makePractice(item.value, mode.value))
+const examples = ref<string[]>([])
+const question = computed(() => item.value && makePractice(item.value, mode.value, examples.value))
+const audioError = ref('')
+const rate = ref(1)
+const synthesis = window.speechSynthesis
+let speaking: SpeechSynthesisUtterance | undefined
+
+function stopAudio() {
+  if (!speaking) return
+  speaking.onend = null
+  speaking.onerror = null
+  speaking = undefined
+  synthesis.cancel()
+}
+
+function play() {
+  if (!question.value?.audio) return
+  stopAudio()
+  const voice = synthesis?.getVoices().find(entry => entry.localService && /^ja(?:-|$)/i.test(entry.lang))
+  if (!voice || typeof SpeechSynthesisUtterance === 'undefined') {
+    audioError.value = '浏览器没有可用的本地日语语音。'
+    return
+  }
+  audioError.value = ''
+  const utterance = new SpeechSynthesisUtterance(question.value.audio)
+  utterance.voice = voice
+  utterance.lang = voice.lang
+  utterance.rate = rate.value
+  utterance.onend = () => { speaking = undefined }
+  utterance.onerror = () => { speaking = undefined; audioError.value = '日语播放失败，请重试。' }
+  speaking = utterance
+  synthesis.speak(utterance)
+}
+onScopeDispose(stopAudio)
 let offset = 0
 let generation = 0
 
@@ -22,19 +55,39 @@ async function load(reset = false) {
   const selectedMode = mode.value
   const selectedTag = tag.value
   if (reset) offset = 0
+  stopAudio()
+  audioError.value = ''
+  examples.value = []
   item.value = undefined
   response.value = ''
   result.value = undefined
   error.value = ''
   busy.value = true
   try {
-    const selected = await db.transaction('r', ['knowledge', 'knowledgeTags'], async () => {
+    const selected = await db.transaction('r', ['knowledge', 'knowledgeTags', 'examples'], async () => {
       const tags = selectedTag ? new Set((await db.table('knowledgeTags').where('tagId').equals(selectedTag).toArray()).map(row => row.itemId)) : undefined
-      return db.knowledge.orderBy('updatedAt').reverse()
-        .filter(row => (!tags || tags.has(row.id)) && Boolean(makePractice(row, selectedMode)))
-        .offset(offset).first()
+      const wantsExamples = usesPracticeExamples(selectedMode)
+      const candidates = db.knowledge.orderBy('updatedAt').reverse()
+        .filter(row => (!tags || tags.has(row.id))
+          && (wantsExamples || Boolean(makePractice(row, selectedMode))))
+      if (!wantsExamples) {
+        const row = await candidates.offset(offset).first()
+        return row && { row, examples: [] }
+      }
+      let matched = 0
+      for (let scanned = 0; ; scanned += 40) {
+        const batch = await candidates.clone().offset(scanned).limit(40).toArray()
+        for (const row of batch) {
+          const sources = await practiceExamples(row.id)
+          if (makePractice(row, selectedMode, sources) && matched++ === offset) return { row, examples: sources }
+        }
+        if (batch.length < 40) return
+      }
     })
-    if (request === generation) item.value = selected
+    if (request === generation) {
+      examples.value = selected?.examples || []
+      item.value = selected?.row
+    }
   } catch {
     if (request === generation) error.value = '无法读取练习。'
   } finally {
@@ -67,12 +120,22 @@ watch([mode, tag], () => load(true), { immediate: true })
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <form v-if="question" @submit.prevent="submit">
       <h2 class="raw-text">{{ question.prompt }}</h2>
+      <div v-if="question.audio" class="page-actions">
+        <button type="button" @click="play">播放日语</button>
+        <label>语速<select v-model.number="rate"><option :value="1">正常</option><option :value=".7">慢速</option></select></label>
+      </div>
+      <p v-if="audioError" role="alert">{{ audioError }}</p>
       <label>你的答案<textarea v-model="response" :disabled="busy || Boolean(result)" /></label>
       <button :disabled="busy || !response.trim() || Boolean(result)">提交答案</button>
       <div v-if="result" class="notice" role="status">
-        <p v-if="result.correct === null">表达已保存，可参考原文自行检查。</p>
+        <p v-if="result.correct === null">作答已保存，可参考下方内容自评。</p>
         <p v-else>{{ result.correct ? '回答正确' : '已记录到错题' }} · 参考答案 {{ result.answers.join(' / ') }}</p>
-        <p v-if="result.correct === null && item?.context" class="raw-text" lang="ja">{{ item.context }}</p>
+        <p v-if="result.reference" class="raw-text">{{ result.reference }}</p>
+        <ul v-if="result.differences?.some(change => change.kind !== 'same')" aria-label="逐字差异">
+          <li v-for="(change, index) in result.differences.filter(part => part.kind !== 'same')" :key="index">
+            {{ change.kind === 'missing' ? '漏写 ' + change.expected : change.kind === 'extra' ? '多写 ' + change.actual : '写错 ' + change.actual + ' → ' + change.expected }}
+          </li>
+        </ul>
       </div>
       <button class="secondary" type="button" :disabled="busy" @click="offset++; load()">下一题</button>
     </form>
