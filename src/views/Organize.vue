@@ -5,13 +5,15 @@ import { db } from '../data/db'
 import { confirmCandidates, draft, kinds, taxonomy, type Candidate } from '../data/organize'
 import { makePrompt, parseCandidates } from '../data/ai'
 import { lookupDictionary, segmentJapanese, type DictionaryEntry } from '../data/dictionary'
+import { analyzeJapanese } from '../data/morphology'
+import { loadPreparation, savePreparation } from '../data/inbox-draft'
 import type { Inbox, KnowledgeItem } from '../data/model'
 
 const route = useRoute()
 const router = useRouter()
 const entry = ref<Inbox>()
 const loading = ref(true)
-type DraftRow = { candidate: Candidate; selected: boolean; mergeId: string; matches: KnowledgeItem[]; dictionary: DictionaryEntry[]; dictionaryMessage: string }
+type DraftRow = { candidate: Candidate; selected: boolean; mergeId: string; matches: KnowledgeItem[]; dictionary: DictionaryEntry[]; dictionaryMessage: string; surface?: string }
 const rows = ref<DraftRow[]>([])
 const input = ref('')
 const busy = ref(false)
@@ -46,22 +48,48 @@ function useDictionary(row: DraftRow, entry: DictionaryEntry) {
   }
 }
 
-async function setRows(candidates: Candidate[]) {
-  rows.value = candidates.map(candidate => ({ candidate, selected: true, mergeId: '', matches: [], dictionary: [], dictionaryMessage: '' }))
+async function setRows(candidates: Candidate[], surfaces: (string | undefined)[] = []) {
+  rows.value = candidates.map((candidate, index) => ({ candidate, surface: surfaces[index], selected: true, mergeId: '', matches: [], dictionary: [], dictionaryMessage: '' }))
   await Promise.all(rows.value.map(lookup))
 }
 
 watch(() => route.params.id, async id => {
   loading.value = true
+  message.value = ''
+  provenance.value = 'local'
   try {
     entry.value = await db.inbox.get(String(id))
     if (entry.value && entry.value.status !== 'filed') {
       const { raw, id, source } = entry.value
-      await setRows([draft(raw, id, source)])
+      const saved = await loadPreparation(id)
+      if (saved) {
+        provenance.value = saved.provenance
+        await setRows(saved.rows.map(row => row.candidate), saved.rows.map(row => row.surface))
+        rows.value.forEach((row, index) => {
+          row.selected = saved.rows[index].selected
+          const merge = saved.rows[index].mergeId
+          if (row.matches.some(match => match.id === merge)) row.mergeId = merge
+        })
+        message.value = '已恢复候选草稿。'
+      } else await setRows([draft(raw, id, source)])
     }
   } catch { message.value = '无法读取原文。' }
   finally { loading.value = false }
 }, { immediate: true })
+
+async function preserve() {
+  if (!entry.value || busy.value) return
+  busy.value = true
+  try {
+    const { id } = entry.value
+    await savePreparation(id, {
+      provenance: provenance.value,
+      rows: rows.value.map(({ candidate, selected, mergeId, surface }) => ({ candidate, selected, mergeId, surface })),
+    })
+    message.value = '已保存候选草稿。'
+  } catch (error) { message.value = error instanceof Error ? error.message : '草稿保存失败。' }
+  finally { busy.value = false }
+}
 
 async function split() {
   if (!entry.value) return
@@ -86,6 +114,28 @@ async function segment() {
   try { await setRows(words.map(word => draft(word, id, source))) }
   catch { message.value = '无法完成分词候选，请重试。' }
   finally { busy.value = false }
+}
+
+async function analyze() {
+  if (!entry.value || busy.value) return
+  const { raw, id, source } = entry.value
+  busy.value = true
+  message.value = '正在加载本地形态词典并分析原文…'
+  try {
+    const results = await analyzeJapanese(raw)
+    if (entry.value?.id !== id) return
+    if (!results.length) {
+      message.value = '没有找到可用的实词候选。'
+      return
+    }
+    provenance.value = 'local'
+    await setRows(results.map(result => ({
+      ...draft(result.lemma, id, source), kana: result.kana || null,
+    })), results.map(result => result.surface))
+    message.value = '已生成原形候选，请核对读音和词义后入库。'
+  } catch (error) {
+    message.value = error instanceof Error ? error.message : '形态分析失败，可继续使用基础分词。'
+  } finally { busy.value = false }
 }
 
 async function importAI() {
@@ -123,6 +173,8 @@ async function save() {
       <template v-else>
         <button type="button" class="secondary" :disabled="busy" @click="split">按行提取候选</button>
         <button type="button" class="secondary" :disabled="busy" @click="segment">日语分词</button>
+        <button type="button" class="secondary" :disabled="busy" @click="analyze">原形分析</button>
+        <p class="muted">首次原形分析需加载约 17 MB 词典。<a href="./morphology/0.1.2/NOTICE.md" target="_blank" rel="noopener">词典许可</a></p>
         <details class="workflow" @toggle="ai = ($event.target as HTMLDetailsElement).open">
           <summary>用 AI 补全（手动复制）</summary>
           <p class="muted">以下提示包含原文。只在你确认内容可以外发时，复制到你选择的服务。</p>
@@ -141,6 +193,7 @@ async function save() {
           <label class="check"><input v-model="row.selected" type="checkbox"> 收录候选 {{ index + 1 }}</label>
           <label :for="'expression-' + index">日语表达</label>
           <input :id="'expression-' + index" v-model="row.candidate.expression" lang="ja" @change="lookup(row)">
+          <p v-if="row.surface && row.surface !== row.candidate.expression" class="muted">原文形式：<span lang="ja">{{ row.surface }}</span></p>
           <div class="form-grid">
             <label>知识类型<select v-model="row.candidate.kind" @change="row.mergeId = ''"><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
             <label>假名<input v-model="row.candidate.kana" lang="ja" @change="row.mergeId = ''"></label>
@@ -179,6 +232,7 @@ async function save() {
             </select>
           </label>
         </section>
+        <button type="button" class="secondary" :disabled="busy || !rows.length" @click="preserve">保存候选草稿</button>
         <button type="submit" :disabled="busy || !rows.some(row => row.selected)">确认所选候选入库</button>
       </fieldset>
     </form>

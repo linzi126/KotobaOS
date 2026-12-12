@@ -24,6 +24,13 @@ export default defineConfig({
       workbox: {
         navigateFallback: 'index.html',
         globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json'],
+        globIgnores: ['morphology/**'],
+        navigateFallbackDenylist: [/\/morphology\//],
+        runtimeCaching: [{
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/morphology\/0\.1\.2\/(?:kuromoji\.js|dict\/[^/]+\.dat\.gz\.bin)$/.test(url.pathname),
+          handler: 'CacheFirst',
+          options: { cacheName: 'kotoba-morphology-0.1.2', cacheableResponse: { statuses: [200] } },
+        }],
       },
     }),
   ],

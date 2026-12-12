@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft, importRawFile, parseRawFile } from '../src/data/organize'
 import { parseCandidates } from '../src/data/ai'
+import { loadPreparation, savePreparation } from '../src/data/inbox-draft'
+import { exportBackup, restoreBackup } from '../src/data/backup'
 
 let database: KotobaDB
 beforeEach(() => { database = new KotobaDB('test-organize') })
@@ -45,6 +47,27 @@ describe('原文整理与入库', () => {
     await expect(confirmCandidates(entry!.id, [{ candidate }, { candidate, mergeId: 'missing' }], 'local', database)).rejects.toThrow()
     expect(await database.knowledge.count()).toBe(0)
     expect((await database.inbox.get(entry!.id))?.status).toBe('pending')
+  })
+
+  it('候选草稿随备份恢复，正式入库后清除草稿并保留原文', async () => {
+    const id = await capture('切り戻した', '工作', database)
+    const preparation = {
+      provenance: 'local' as const,
+      rows: [{ candidate: draft('切り戻す', id, '工作'), selected: true, mergeId: '', surface: '切り戻し' }],
+    }
+    await savePreparation(id, preparation, database)
+    expect((await database.inbox.get(id))?.status).toBe('review')
+    expect(await loadPreparation(id, database)).toEqual(preparation)
+    expect(await database.knowledge.count()).toBe(0)
+    const other = new KotobaDB('test-prepare-restored')
+    try {
+      await restoreBackup(await exportBackup(database), other)
+      const prepared = await loadPreparation(id, other)
+      expect(prepared).toEqual(preparation)
+      await confirmCandidates(id, prepared!.rows.map(row => ({ candidate: row.candidate })), 'local', other)
+      expect(await loadPreparation(id, other)).toBeUndefined()
+      expect(await other.inbox.get(id)).toMatchObject({ status: 'filed', raw: '切り戻した' })
+    } finally { await other.delete() }
   })
 
   it('严格校验 AI 结构和原文引用', () => {

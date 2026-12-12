@@ -17,11 +17,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-生产构建位于 `dist/`。运行 `npm run preview` 可检查 PWA，首次联网加载后可离线使用已安装版本。GitHub Pages 应部署 `dist/`。前端哈希路由和相对资源路径支持项目子目录。不同域名及浏览器配置的数据库相互独立，设备间迁移请使用 JSON 备份。
+生产构建位于 `dist/`。运行 `npm run preview` 可检查 PWA，首次联网加载后可离线使用已安装版本。GitHub Pages 通过 Actions 从获准的 `KotobaApp` 分支部署 `dist/`，已验收的同一提交也合入 `main`。前端哈希路由和相对资源路径支持项目子目录。不同域名及浏览器配置的数据库相互独立，设备间迁移请使用 JSON 备份。
 
 ## 整理原文
 
-CSV 使用 `raw` 列，`source` 可选。JSON 原文导入使用字符串数组或包含 `raw`、`source` 的对象数组，AI 交换 JSON 从单条收件箱记录的整理页验证。发现同形词时，由用户选择另存义项或记录再次遇见。当前本地候选支持浏览器日语分词、词面规则及 JMdict 查词，JMdict 采用常用词英语义项。原形还原和自动中日文释义仍在计划中。
+CSV 使用 `raw` 列，`source` 可选。JSON 原文导入使用字符串数组或包含 `raw`、`source` 的对象数组，AI 交换 JSON 从单条收件箱记录的整理页验证。候选可先保存为草稿，下次从待确认的原文继续。发现同形词时，由用户选择另存义项或记录再次遇见。当前本地候选支持浏览器日语分词、词面规则及 JMdict 查词，JMdict 采用常用词英语义项。整理页可用 Kuromoji 还原活用词形，自动中日文释义仍在计划中。
 
 ## 学习
 
