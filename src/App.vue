@@ -11,6 +11,8 @@
         <RouterLink to="/inbox">收件箱</RouterLink>
         <RouterLink to="/library">知识库</RouterLink>
         <RouterLink to="/scenes">场景</RouterLink>
+        <RouterLink to="/study">学习</RouterLink>
+        <RouterLink to="/analytics">统计</RouterLink>
         <RouterLink to="/backup">备份</RouterLink>
       </nav>
     </div>

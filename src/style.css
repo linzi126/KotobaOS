@@ -79,3 +79,7 @@ summary { cursor: pointer; font-weight: 650; }
 .check input { width: auto; }
 .tag-picker { margin-top: .8rem; }
 .candidate + button { margin-top: .8rem; }
+
+.analytics-chart { min-height: 16rem; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { border-bottom: 1px solid var(--line); padding: .35rem; }

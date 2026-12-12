@@ -4,6 +4,7 @@ import { liveQuery } from 'dexie'
 import Papa from 'papaparse'
 import { db } from '../data/db'
 import { kinds, normalized, taxonomy } from '../data/organize'
+import UsageJournal from './UsageJournal.vue'
 import type { KnowledgeItem } from '../data/model'
 
 const routeProps = defineProps<{ scene?: boolean }>()
@@ -100,6 +101,7 @@ async function csv() {
         <p v-for="(meaning, index) in meanings" :key="index">{{ meaning.zh }} <span lang="ja">{{ meaning.ja }}</span> {{ meaning.qualifier }}</p>
         <p v-for="(example, index) in examples" :key="index"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</p>
         <p v-if="active.collocations.length" lang="ja">{{ active.collocations.join('、') }}</p>
+        <UsageJournal :key="active.id" :item-id="active.id" />
         <h3>遇见记录</h3>
         <div v-for="record in encounters" :key="record.id"><p class="raw-text" lang="ja">{{ record.context }}</p><p class="muted">{{ record.source }}</p></div>
       </div>

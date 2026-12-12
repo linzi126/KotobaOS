@@ -51,6 +51,7 @@ async function save() {
         <div><dt>到期卡片</dt><dd>{{ dashboard.counts.due }}</dd></div>
       </dl>
       <RouterLink to="/inbox">查看收件箱 →</RouterLink>
+      <p><RouterLink to="/study">进入今日学习 →</RouterLink></p>
     </section>
   </div>
 </template>

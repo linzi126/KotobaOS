@@ -1,5 +1,6 @@
 import Papa from 'papaparse'
 import { db } from './db'
+import { createStudyCards } from './study-card'
 import { kind, knowledgeSchema, type KnowledgeItem } from './model'
 
 export const kinds: Record<KnowledgeItem['kind'], string> = {
@@ -100,7 +101,7 @@ type Selection = { candidate: Candidate; mergeId?: string }
 
 export async function confirmCandidates(inboxId: string, selections: Selection[], provenance: 'manual' | 'local' | 'ai', database = db) {
   if (!selections.length) throw new Error('请选择至少一条候选。')
-  const names = ['inbox', 'knowledge', 'meanings', 'readings', 'examples', 'tags', 'knowledgeTags', 'encounters']
+  const names = ['inbox', 'knowledge', 'meanings', 'readings', 'examples', 'tags', 'knowledgeTags', 'encounters', 'cards']
   return database.transaction('rw', names, async () => {
     const entry = await database.inbox.get(inboxId)
     if (!entry || entry.status === 'filed') throw new Error('该条原文不存在或已入库，请刷新后重试。')
@@ -147,6 +148,7 @@ export async function confirmCandidates(inboxId: string, selections: Selection[]
           source: entry.source, context: entry.raw, notes: '', favorite: false, stage: 0,
           encounters: 1, provenance, confirmed: true, createdAt: now, updatedAt: now,
         }))
+        await database.table('cards').bulkAdd(createStudyCards({ id: itemId, kind: type }, new Date(now)))
       }
       const record = { id: crypto.randomUUID(), itemId, source: entry.source, context: entry.raw, createdAt: now }
       await database.table('encounters').add(record)

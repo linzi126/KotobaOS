@@ -30,6 +30,10 @@ export class KotobaDB extends Dexie {
     super(name)
     this.version(1).stores(initial)
     this.version(2).stores({ inbox: 'id,status,createdAt,[status+createdAt]' })
+    this.version(3).stores({
+      cards: initial.cards + ',[mode+due],[mode+state.state+due]',
+      knowledge: initial.knowledge + ',createdAt',
+    })
   }
 }
 
