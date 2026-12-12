@@ -25,6 +25,7 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   await expect(page.getByRole('textbox', { name: '日语表达' })).toHaveCount(2)
   await page.getByLabel('假名', { exact: true }).first().fill('うんよう')
   await page.getByRole('button', { name: '确认所选候选入库' }).click()
+  await expect(page.getByRole('heading', { name: '知识库', exact: true })).toBeVisible()
   await page.getByRole('link', { name: '学习', exact: true }).click()
   await expect(page.getByRole('heading', { name: '主动回忆' })).toBeVisible()
   await page.getByRole('combobox', { name: '训练模式' }).selectOption('dictation')
