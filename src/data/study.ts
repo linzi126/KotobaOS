@@ -1,7 +1,8 @@
 import { fsrs, FSRSVersion, Rating, type Grade } from 'ts-fsrs'
 import { z } from 'zod'
 import { db } from './db'
-import { normalized } from './organize'
+import { gradeDictation } from './dictation'
+export { gradeDictation } from './dictation'
 import { createStudyCards, serializeCard, type StudyCard, type StudyMode } from './study-card'
 
 const savedCard = z.object({
@@ -16,14 +17,34 @@ const savedCard = z.object({
   lapses: z.number().int().nonnegative(),
 })
 const grades: Grade[] = [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy]
-const sessionSchema = z.object({ cardId: z.string(), answer: z.string(), revealed: z.boolean(), hints: z.number().int().nonnegative() })
+const sessionSchema = z.object({ cardId: z.string(), cardUpdatedAt: z.iso.datetime().optional(), answer: z.string(), revealed: z.boolean(), hints: z.number().int().nonnegative() })
 export type StudyDraft = z.infer<typeof sessionSchema>
 const sessionId = 'active-study'
 
-export function gradeDictation(response: string, expression: string, kana: string) {
-  const clean = (text: string) => normalized(text).replace(/[\p{P}\s]/gu, '')
-  const answer = clean(response)
-  return Boolean(answer && (answer === clean(expression) || (kana && answer === clean(kana))))
+const roundSchema = z.object({ minutes: z.number().int().min(1).max(90), completed: z.number().int().nonnegative() })
+
+function roundId(mode: StudyMode) { return 'study-round:' + mode }
+function draftId(mode?: StudyMode) { return mode ? sessionId + ':' + mode : sessionId }
+
+async function saveRoundState(mode: StudyMode, state: z.infer<typeof roundSchema>, now: Date, database: typeof db) {
+  const table = database.table('sessions')
+  const current = await table.get(roundId(mode))
+  const timestamp = now.toISOString()
+  await table.put({
+    id: roundId(mode), state, startedAt: current?.state?.minutes === state.minutes && state.completed ? current.startedAt : timestamp,
+    updatedAt: timestamp,
+  })
+}
+
+export async function readStudyRound(mode: StudyMode, minutes: number, database = db) {
+  const row = await database.table('sessions').get(roundId(mode))
+  const state = roundSchema.safeParse(row?.state).data
+  return state?.minutes === minutes ? state.completed : 0
+}
+
+export async function resetStudyRound(mode: StudyMode, minutes: number, database = db) {
+  await database.transaction('rw', ['sessions'], () =>
+    saveRoundState(mode, roundSchema.parse({ minutes, completed: 0 }), new Date(), database))
 }
 
 export async function enrollExisting(database = db, now = new Date()) {
@@ -97,22 +118,36 @@ export async function nextCard(mode: StudyMode, database = db, now = new Date(),
   if (item) return { card, item }
 }
 
-export async function readStudyDraft(database = db) {
-  const entry = await database.table('sessions').get(sessionId)
+export async function readStudyDraft(database = db, mode?: StudyMode) {
+  const table = database.table('sessions')
+  const entry = (await table.get(draftId(mode))) || (mode ? await table.get(sessionId) : undefined)
   return sessionSchema.safeParse(entry?.state).data
 }
 
-export async function saveStudyDraft(draft: StudyDraft, database = db) {
+export async function resumeStudyCard(draft: StudyDraft, mode: StudyMode, database = db, now = new Date()) {
+  const card = await database.table<StudyCard>('cards').get(draft.cardId)
+  if (!card || card.mode !== mode || card.due > now.toISOString() ||
+    (draft.cardUpdatedAt && draft.cardUpdatedAt !== card.updatedAt)) return
+  const item = await database.knowledge.get(card.itemId)
+  if (item) return { card, item }
+}
+
+export async function saveStudyDraft(draft: StudyDraft, database = db, mode?: StudyMode) {
   const table = database.table('sessions')
-  await database.transaction('rw', table, async () => {
-    const current = await table.get(sessionId)
+  await database.transaction('rw', [table, database.table('cards')], async () => {
+    if (draft.cardUpdatedAt) {
+      const card = await database.table<StudyCard>('cards').get(draft.cardId)
+      if (card?.updatedAt !== draft.cardUpdatedAt) return
+    }
+    const id = draftId(mode)
+    const current = await table.get(id)
     const now = new Date().toISOString()
-    await table.put({ id: sessionId, state: draft, startedAt: current?.startedAt || now, updatedAt: now })
+    await table.put({ id, state: draft, startedAt: current?.startedAt || now, updatedAt: now })
   })
 }
 
 export async function commitReview(card: StudyCard, input: {
-  rating: Grade; response: string; hints: number; retention: number
+  rating: Grade; response: string; hints: number; retention: number; minutes?: number
 }, database = db, now = new Date()) {
   if (!grades.includes(input.rating) || input.retention < 0.7 || input.retention > 0.97 || !Number.isFinite(input.retention)) {
     throw new Error('复习评分或目标保持率无效。')
@@ -152,8 +187,16 @@ export async function commitReview(card: StudyCard, input: {
         reason: '', retestIds: [], createdAt,
       })
     }
-    const session = await database.table('sessions').get(sessionId)
-    if (session?.state?.cardId === current.id) await database.table('sessions').delete(sessionId)
-    return { rating, correct, due: next.due.toISOString() }
+    const mode = current.mode === 'recall' || current.mode === 'dictation' ? current.mode : undefined
+    const sessions = database.table('sessions')
+    for (const id of new Set([draftId(mode), sessionId])) {
+      if ((await sessions.get(id))?.state?.cardId === current.id) await sessions.delete(id)
+    }
+    let completed: number | undefined
+    if (mode && input.minutes !== undefined) {
+      completed = 1 + await readStudyRound(mode, input.minutes, database)
+      await saveRoundState(mode, roundSchema.parse({ minutes: input.minutes, completed }), now, database)
+    }
+    return { rating, correct, due: next.due.toISOString(), completed }
   })
 }

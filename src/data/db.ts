@@ -34,6 +34,7 @@ export class KotobaDB extends Dexie {
       cards: initial.cards + ',[mode+due],[mode+state.state+due]',
       knowledge: initial.knowledge + ',createdAt',
     })
+    this.version(4).stores({ mistakes: initial.mistakes + ',category,[category+createdAt]' })
   }
 }
 

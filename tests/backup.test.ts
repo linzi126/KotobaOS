@@ -79,4 +79,14 @@ describe('本地数据与备份', () => {
     const row = await source.inbox.where('[status+createdAt]').equals(['pending', createdAt]).first()
     expect(row?.raw).toBe('見直す')
   })
+  it('旧错题使用 v4 新索引查询，原因和原始引用保持', async () => {
+    const old = new Dexie('test-source')
+    old.version(3).stores({ mistakes: 'id,itemId,attemptId,createdAt' })
+    const createdAt = '2026-12-11T00:00:00.000Z'
+    const row = { id: 'old-mistake', itemId: 'item', attemptId: 'attempt', category: '听写错误', reason: '长音', retestIds: [], createdAt }
+    await old.table('mistakes').add(row)
+    old.close()
+    expect(await source.table('mistakes').where('[category+createdAt]').equals(['听写错误', createdAt]).first()).toEqual(row)
+  })
+
 })

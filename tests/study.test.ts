@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { exportBackup, restoreBackup } from '../src/data/backup'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft } from '../src/data/organize'
+import { compareDictation } from '../src/data/dictation'
+import { readStudyRound, resetStudyRound } from '../src/data/study'
 import { commitReview, enrollExisting, getPlan, gradeDictation, nextCard, readStudyDraft, saveStudyDraft } from '../src/data/study'
 
 let db: KotobaDB
@@ -41,8 +43,11 @@ describe('FSRS 学习闭环', () => {
     const response = { cardId: card.id, answer: '運動', revealed: true, hints: 1 }
     await saveStudyDraft(response, db)
     expect(await readStudyDraft(db)).toEqual(response)
-    const result = await commitReview(card, { rating: Rating.Easy, response: response.answer, hints: 1, retention: .9 }, db, future)
-    expect(result).toMatchObject({ correct: false, rating: Rating.Again })
+    const result = await commitReview(card, { rating: Rating.Easy, response: response.answer, hints: 1, retention: .9, minutes: 9 }, db, future)
+    expect(result).toMatchObject({ correct: false, rating: Rating.Again, completed: 1 })
+    expect(await readStudyRound('dictation', 9, db)).toBe(1)
+    expect(await readStudyRound('recall', 9, db)).toBe(0)
+    expect(await readStudyRound('dictation', 15, db)).toBe(0)
     expect(await readStudyDraft(db)).toBeUndefined()
     expect(await db.table('mistakes').count()).toBe(1)
     expect(await nextCard('dictation', db, future)).toBeUndefined()
@@ -53,7 +58,19 @@ describe('FSRS 学习闭环', () => {
     try {
       await restoreBackup(backup, target)
       expect((await exportBackup(target)).tables).toEqual(backup.tables)
+      expect(await readStudyRound('dictation', 9, target)).toBe(1)
+      await resetStudyRound('dictation', 9, target)
+      expect(await readStudyRound('dictation', 9, target)).toBe(0)
     } finally { await target.delete() }
+  })
+
+  it('对齐最接近的表记并识别漏写、多写、替换', () => {
+    expect(compareDictation('うよ', '運用', 'うんよう')?.filter(row => row.kind !== 'same'))
+      .toEqual([{ kind: 'missing', expected: 'ん', actual: '' }, { kind: 'missing', expected: 'う', actual: '' }])
+    expect(compareDictation('運動', '運用', 'うんよう')?.filter(row => row.kind !== 'same'))
+      .toEqual([{ kind: 'wrong', expected: '用', actual: '動' }])
+    expect(compareDictation('運用語', '運用', '')?.filter(row => row.kind !== 'same'))
+      .toEqual([{ kind: 'extra', expected: '', actual: '語' }])
   })
 
   it('已有知识补卡幂等，队列遵循新知识上限', async () => {

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
-test('50,000 条知识的分页、筛选与到期队列', async ({ page }) => {
-  test.setTimeout(75_000)
+test('50,000 条知识的分页、筛选、到期队列及备份往返', async ({ page, browser, baseURL }) => {
+  test.setTimeout(180_000)
   await page.goto('/')
   await expect(page.getByText('待整理', { exact: true })).toBeVisible()
   const seedMs = await page.evaluate(async () => {
@@ -61,5 +61,28 @@ test('50,000 条知识的分页、筛选与到期队列', async ({ page }) => {
   await page.getByRole('link', { name: '学习', exact: true }).click()
   await expect(page.getByRole('heading', { name: '主动回忆' })).toBeVisible({ timeout: 10_000 })
   await expect(page.getByText(/此模式到期 50000 张/)).toBeVisible()
-  console.log(JSON.stringify({ seedMs, searchMs, filterMs, queueMs: Date.now() - queueStart }))
+  const queueMs = Date.now() - queueStart
+  await page.getByRole('link', { name: '备份', exact: true }).click()
+  const exportStart = Date.now()
+  const downloadEvent = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载 JSON 备份' }).click()
+  const backupFile = await (await downloadEvent).path()
+  const exportMs = Date.now() - exportStart
+  const restored = await browser.newContext({ baseURL })
+  try {
+    const other = await restored.newPage()
+    await other.goto('/#/backup')
+    const previewStart = Date.now()
+    await other.getByLabel('选择 Kotoba OS 备份').setInputFiles(backupFile!)
+    await expect(other.getByText('知识点 50000', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(other.getByText('学习卡 50000', { exact: true })).toBeVisible()
+    const previewMs = Date.now() - previewStart
+    const restoreStart = Date.now()
+    await other.getByRole('button', { name: '确认合并' }).click()
+    await expect(other.getByText(/新增 100002 条/)).toBeVisible({ timeout: 60_000 })
+    const restoreMs = Date.now() - restoreStart
+    await other.getByRole('link', { name: '学习', exact: true }).click()
+    await expect(other.getByText(/此模式到期 50000 张/)).toBeVisible()
+    console.log(JSON.stringify({ seedMs, searchMs, filterMs, queueMs, exportMs, previewMs, restoreMs }))
+  } finally { await restored.close() }
 })

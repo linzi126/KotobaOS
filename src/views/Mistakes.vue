@@ -1,16 +1,38 @@
 <script setup lang="ts">
-import { onScopeDispose, ref } from 'vue'
+import { ref, watchEffect } from 'vue'
 import { liveQuery } from 'dexie'
 import { db } from '../data/db'
 import { saveRetest, variantForMistake, type Variant } from '../data/retest'
 
-type Entry = { id: string; category: string; expression: string; answer: string; expected: string; due?: string; createdAt: string; retests: number }
+type Entry = { id: string; category: string; expression: string; answer: string; expected: string; due?: string; createdAt: string; retests: number; reason: string }
 const rows = ref<Entry[]>()
 const failed = ref(false)
 const active = ref<{ id: string; variant?: Variant }>()
 const response = ref('')
 const answer = ref('')
 const busy = ref(false)
+
+const page = ref(0)
+const pageSize = 20
+const category = ref('')
+const categories = ref<string[]>([])
+const hasNext = ref(false)
+const reasonMessage = ref('')
+
+function filter() {
+  page.value = 0
+  active.value = undefined
+  answer.value = ''
+  reasonMessage.value = ''
+}
+
+async function saveReason(id: string, event: SubmitEvent) {
+  const data = new FormData(event.currentTarget as HTMLFormElement)
+  try {
+    const count = await db.table('mistakes').update(id, { reason: String(data.get('reason') || '').trim() })
+    reasonMessage.value = count ? '已保存错题原因。' : '该错题已不存在。'
+  } catch { reasonMessage.value = '保存错题原因失败。' }
+}
 
 async function open(id: string) {
   busy.value = true
@@ -32,31 +54,53 @@ async function submit() {
   finally { busy.value = false }
 }
 
-const subscription = liveQuery(async () => {
-  const mistakes = await db.table('mistakes').orderBy('createdAt').reverse().limit(50).toArray()
-  return Promise.all(mistakes.map(async mistake => {
-    const [item, attempt] = await Promise.all([db.knowledge.get(mistake.itemId), db.table('attempts').get(mistake.attemptId)])
-    const exercise = attempt && await db.table('exercises').get(attempt.exerciseId)
-    const card = exercise && await db.table('cards').where('[itemId+mode]').equals([mistake.itemId, exercise.mode]).first()
-    return {
-      id: mistake.id, category: mistake.category, expression: item?.expression || '', answer: attempt?.response || '',
-      expected: exercise?.answers.join(' / ') || '', due: card?.due, createdAt: mistake.createdAt, retests: mistake.retestIds.length,
-    }
-  }))
-}).subscribe({
-  next: value => { rows.value = value },
-  error: () => { failed.value = true },
+watchEffect(onCleanup => {
+  const offset = page.value * pageSize
+  const selected = category.value
+  const subscription = liveQuery(async () => {
+    const table = db.table('mistakes')
+    const collection = selected
+      ? table.where('[category+createdAt]').between([selected, ''], [selected, '\uffff'], true, true).reverse()
+      : table.orderBy('createdAt').reverse()
+    const [available, mistakes] = await Promise.all([
+      table.orderBy('category').uniqueKeys(),
+      collection.offset(offset).limit(pageSize + 1).toArray(),
+    ])
+    const rows = await Promise.all(mistakes.slice(0, pageSize).map(async mistake => {
+      const [item, attempt] = await Promise.all([db.knowledge.get(mistake.itemId), db.table('attempts').get(mistake.attemptId)])
+      const exercise = attempt && await db.table('exercises').get(attempt.exerciseId)
+      const card = exercise && await db.table('cards').where('[itemId+mode]').equals([mistake.itemId, exercise.mode]).first()
+      return {
+        id: mistake.id, category: mistake.category, expression: item?.expression || '', answer: attempt?.response || '',
+        expected: exercise?.answers.join(' / ') || '', due: card?.due, createdAt: mistake.createdAt,
+        retests: mistake.retestIds.length, reason: mistake.reason,
+      }
+    }))
+    return { rows, available: available.filter((key): key is string => typeof key === 'string'), hasNext: mistakes.length > pageSize }
+  }).subscribe({
+    next: value => {
+      rows.value = value.rows
+      categories.value = value.available
+      hasNext.value = value.hasNext
+      failed.value = false
+    },
+    error: () => { failed.value = true },
+  })
+  onCleanup(() => subscription.unsubscribe())
 })
-onScopeDispose(() => subscription.unsubscribe())
 </script>
 
 <template>
   <div class="page-heading"><h1>错题记录</h1><RouterLink to="/study">返回学习中心</RouterLink></div>
+  <label v-if="categories.length" for="mistake-category">按错误类型查看</label>
+  <select v-if="categories.length" id="mistake-category" v-model="category" @change="filter">
+    <option value="">全部错误</option><option v-for="label in categories" :key="label" :value="label">{{ label }}</option>
+  </select>
   <p v-if="failed" role="alert">无法读取错题。</p>
   <p v-else-if="!rows">读取中…</p>
-  <p v-else-if="!rows.length" class="panel">目前没有错题。</p>
+  <p v-else-if="!rows.length" class="panel">当前没有匹配的错题。</p>
   <template v-else>
-    <p class="muted">显示最近 50 条。忘记的卡片按 FSRS 的重学时间回到队列。</p>
+    <p class="muted">忘记的卡片按 FSRS 的重学时间回到队列。</p>
     <article v-for="row in rows" :key="row.id" class="panel inbox-row">
       <div class="metadata"><span>{{ row.category }}</span><time :datetime="row.createdAt">{{ new Date(row.createdAt).toLocaleString() }}</time></div>
       <template v-if="active?.id !== row.id || !active.variant || answer">
@@ -64,6 +108,13 @@ onScopeDispose(() => subscription.unsubscribe())
         <p>你的作答：{{ row.answer || '未输入' }}</p>
         <p>参考：{{ row.expected }}</p>
       </template>
+      <details v-if="active?.id !== row.id || !active.variant || answer" class="workflow">
+        <summary>错题原因{{ row.reason ? '（已记录）' : '' }}</summary>
+        <form @submit.prevent="saveReason(row.id, $event)">
+          <label>错题原因<textarea name="reason" :value="row.reason" rows="2"></textarea></label>
+          <button type="submit" class="secondary">保存错题原因</button>
+        </form>
+      </details>
       <p v-if="row.due" class="muted">下次到期 {{ new Date(row.due).toLocaleString() }}</p>
       <p class="muted">已完成 {{ row.retests }} 次变式复测</p>
       <button type="button" class="secondary" :disabled="busy" @click="open(row.id)">开始变式复测</button>
@@ -79,5 +130,11 @@ onScopeDispose(() => subscription.unsubscribe())
       </template>
     </article>
   </template>
+  <nav v-if="page || hasNext" class="pager" aria-label="错题分页">
+    <button type="button" class="secondary" :disabled="!page" @click="page--; active = undefined">上一页</button>
+    <span>第 {{ page + 1 }} 页</span>
+    <button type="button" class="secondary" :disabled="!hasNext" @click="page++; active = undefined">下一页</button>
+  </nav>
+  <p v-if="reasonMessage" role="status" class="notice">{{ reasonMessage }}</p>
   <p v-if="answer" role="status" class="notice">{{ answer }}</p>
 </template>
