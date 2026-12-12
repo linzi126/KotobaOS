@@ -24,6 +24,33 @@ const examples = ref<{ ja: string; zh: string }[]>([])
 const encounters = ref<{ id: string; source: string; context: string }[]>([])
 const failure = ref('')
 const pageSize = 30
+const scenes = taxonomy.filter(label => label.dimension === 'scene')
+const sceneCounts = ref<{ total: number; due: number; newItems: number; mastered: number; weak: number }>()
+watchEffect(onCleanup => {
+  const id = tag.value
+  sceneCounts.value = undefined
+  if (!routeProps.scene || !id) return
+  const subscription = liveQuery(async () => {
+    const ids = [...new Set((await db.table('knowledgeTags').where('tagId').equals(id).toArray()).map(row => row.itemId))]
+    const rows = (await db.knowledge.bulkGet(ids)).filter(row => row !== undefined)
+    const today = new Date().toISOString()
+    const due = new Set<string>()
+    const reviewed = new Set<string>()
+    const weak = new Set<string>()
+    await db.table('cards').where('itemId').anyOf(ids).each(card => {
+      if (card.state.state !== 0) {
+        reviewed.add(card.itemId)
+        if (card.due <= today) due.add(card.itemId)
+      }
+      if (Number(card.state.lapses) > 0) weak.add(card.itemId)
+    })
+    return { total: rows.length, due: due.size, newItems: rows.filter(row => !reviewed.has(row.id)).length, mastered: rows.filter(row => row.stage >= 4).length, weak: weak.size }
+  }).subscribe({
+    next: value => { sceneCounts.value = value },
+    error: () => { failure.value = '场景统计读取失败。' },
+  })
+  onCleanup(() => subscription.unsubscribe())
+})
 
 watchEffect(onCleanup => {
   const text = normalized(query.value)
@@ -87,7 +114,22 @@ async function csv() {
 
 <template>
   <div class="page-heading"><h1>{{ routeProps.scene ? '场景学习' : '知识库' }}</h1></div>
-  <section class="panel">
+  <section v-if="routeProps.scene" class="panel workflow">
+    <h2>选择学习场景</h2>
+    <div class="scene-picker">
+      <button v-for="scene in scenes" :key="scene.id" type="button" class="secondary"
+        :aria-pressed="tag === scene.id" @click="tag = tag === scene.id ? '' : scene.id; page = 0">{{ scene.label }}</button>
+    </div>
+    <dl v-if="sceneCounts" class="scene-stats">
+      <div><dt>知识点</dt><dd>{{ sceneCounts.total }}</dd></div>
+      <div><dt>待学习</dt><dd>{{ sceneCounts.newItems }}</dd></div>
+      <div><dt>待复习</dt><dd>{{ sceneCounts.due }}</dd></div>
+      <div><dt>L4 及以上</dt><dd>{{ sceneCounts.mastered }}</dd></div>
+      <div><dt>有遗忘记录</dt><dd>{{ sceneCounts.weak }}</dd></div>
+    </dl>
+    <RouterLink v-if="tag" class="action-link" :to="{ path: '/practice', query: { tag } }">开始场景练习</RouterLink>
+  </section>
+  <section class="panel workflow">
     <div class="form-grid">
       <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义" @input="page = 0"></label>
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>

@@ -197,7 +197,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="page-heading"><h1>学习中心</h1><RouterLink to="/mistakes">查看错题</RouterLink></div>
+  <div class="page-heading"><h1>学习中心</h1><div class="page-actions"><RouterLink to="/practice">专项练习</RouterLink><RouterLink to="/mistakes">查看错题</RouterLink></div></div>
   <section class="panel">
     <h2>今日学习计划</h2>
     <div class="form-grid">

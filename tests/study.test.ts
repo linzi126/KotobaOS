@@ -5,6 +5,7 @@ import { exportBackup, restoreBackup } from '../src/data/backup'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft } from '../src/data/organize'
 import { compareDictation } from '../src/data/dictation'
+import { makePractice, recordPractice } from '../src/data/practice'
 import { readStudyRound, resetStudyRound } from '../src/data/study'
 import { commitReview, enrollExisting, getPlan, gradeDictation, nextCard, readStudyDraft, saveStudyDraft } from '../src/data/study'
 
@@ -82,5 +83,19 @@ describe('FSRS 学习闭环', () => {
     expect(await getPlan('recall', 5, db, future)).toMatchObject({ due: 1, budget: 10, today: 0 })
     expect(gradeDictation('ばら ばら！', 'バラバラ', '')).toBe(true)
     expect(gradeDictation('きょう', '今日', '')).toBe(false)
+  })
+})
+
+describe('专项练习', () => {
+  it('只生成有素材的题目，客观错题入库，主观答案无自动评分', async () => {
+    const itemId = await add('納期', 'のうき', '交期')
+    const item = (await db.knowledge.get(itemId))!
+    expect(makePractice(item, 'jaRecall')).toBeUndefined()
+    expect(makePractice({ ...item, context: '納期を確認します。' }, 'cloze')?.prompt).toBe('＿＿＿を確認します。')
+    expect((await recordPractice(itemId, 'kana', 'ノウキ', db)).correct).toBe(true)
+    expect((await recordPractice(itemId, 'spelling', '時期', db)).correct).toBe(false)
+    expect((await recordPractice(itemId, 'expression', '納期を守ります。', db)).correct).toBeNull()
+    expect(await db.table('mistakes').count()).toBe(1)
+    expect(await db.table('attempts').count()).toBe(3)
   })
 })

@@ -26,9 +26,10 @@ async function save() {
 </script>
 
 <template>
-  <div class="page-heading">
+  <div class="page-heading home-hero">
     <p class="kicker" lang="ja">日本語知識・学習管理システム</p>
     <h1>日语学习工作台</h1>
+    <RouterLink class="action-link" to="/study">进入今日学习</RouterLink>
   </div>
   <p v-if="remind && dashboard.counts && (dashboard.counts.inbox || dashboard.counts.knowledge)" class="notice">
     建议备份当前学习数据。<RouterLink to="/backup">打开备份</RouterLink>
@@ -56,7 +57,7 @@ async function save() {
         <div><dt>到期卡片</dt><dd>{{ dashboard.counts.due }}</dd></div>
       </dl>
       <RouterLink to="/inbox">查看收件箱 →</RouterLink>
-      <p><RouterLink to="/study">进入今日学习 →</RouterLink></p>
+
     </section>
   </div>
 </template>
