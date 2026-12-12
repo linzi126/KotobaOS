@@ -24,7 +24,7 @@ const gradeOptions = [
   [Rating.Again, '忘记了'], [Rating.Hard, '很困难'], [Rating.Good, '记得'], [Rating.Easy, '很熟练'],
 ] as const
 const dictationCorrect = computed(() => task.value && gradeDictation(answer.value, task.value.item.expression, task.value.item.kana))
-const gloss = computed(() => task.value?.item.zh || task.value?.item.ja || '')
+const gloss = computed(() => task.value?.item.zh || task.value?.item.ja || task.value?.item.en || '')
 const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechSynthesis : undefined
 const hintText = computed(() => hints.value && task.value ? '开头：' + [...(task.value.item.kana || task.value.item.expression)][0] : '')
 

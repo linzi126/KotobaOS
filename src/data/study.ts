@@ -137,12 +137,12 @@ export async function commitReview(card: StudyCard, input: {
     })
     const exerciseId = crypto.randomUUID()
     const attemptId = crypto.randomUUID()
-    const gloss = item.zh || item.ja
+    const gloss = item.zh || item.ja || item.en
     const prompt = current.mode === 'dictation' ? '听写：听音后输入日文' : gloss || '回想表达的意思和用法：' + item.expression
     await database.table('exercises').add({
       id: exerciseId, itemId: item.id, mode: current.mode, prompt,
       answers: current.mode === 'dictation' ? [item.expression, item.kana].filter(Boolean) : [gloss ? item.expression : '自评释义或用法'],
-      explanation: item.zh || item.ja,
+      explanation: gloss || '',
       createdAt,
     })
     await database.table('attempts').add({ id: attemptId, itemId: item.id, exerciseId, response: input.response, correct, hints: input.hints, createdAt })

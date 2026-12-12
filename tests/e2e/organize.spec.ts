@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
@@ -19,18 +20,27 @@ test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
     schemaVersion: 1,
     items: [{
       inboxId, expression: '切り戻す', kind: 'word', kana: 'きりもどす',
-      meanings: [{ zh: '回滚', ja: '', qualifier: '系统运维' }], tags: ['系统运维'], examples: [],
+      meanings: [{ zh: '回滚', ja: '', qualifier: '系统运维' }, { zh: '恢复旧版本', ja: '', qualifier: '' }], tags: ['系统运维', 'IT'], examples: [],
     }],
   }))
   await page.getByRole('button', { name: '验证并预览' }).click()
-  await expect(page.getByLabel('中文释义')).toHaveValue('回滚')
+  await expect(page.getByLabel('中文释义').first()).toHaveValue('回滚')
   await page.getByRole('button', { name: '确认所选候选入库' }).click()
   await expect(page.getByRole('heading', { name: '知识库' })).toBeVisible()
   await expect(page.locator('article rt')).toHaveText('きりもどす')
   await page.getByRole('link', { name: '场景', exact: true }).click()
   await page.getByLabel('标签', { exact: true }).selectOption('domain:ops')
-  await page.getByLabel('搜索知识').fill('回滚')
+  await page.getByLabel('搜索知识').fill('恢复旧版本')
+  await page.getByLabel('同时包含标签').selectOption('domain:food')
+  await expect(page.locator('article')).toHaveCount(0)
+  await page.getByLabel('同时包含标签').selectOption('domain:it')
   await expect(page.locator('article')).toHaveCount(1)
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出知识 CSV' }).click()
+  const downloaded = await downloading
+  const csv = await readFile((await downloaded.path())!, 'utf8')
+  expect(csv).toContain('expression,kana,kind,zh,ja,source,encounters,en')
+  expect(csv).toContain('切り戻す,きりもどす,word,回滚')
   await page.getByLabel('振假名').selectOption('test')
   await expect(page.locator('article rt')).toHaveCount(0)
   await page.getByRole('button', { name: '显示假名' }).click()

@@ -83,3 +83,5 @@ summary { cursor: pointer; font-weight: 650; }
 .analytics-chart { min-height: 16rem; color: var(--muted); }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th, td { border-bottom: 1px solid var(--line); padding: .35rem; }
+.candidate li { overflow-wrap: anywhere; }
+.candidate li + li { margin-top: .5rem; }

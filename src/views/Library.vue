@@ -11,13 +11,15 @@ const routeProps = defineProps<{ scene?: boolean }>()
 const query = ref('')
 const type = ref('')
 const tag = ref('')
+const secondTag = ref('')
+const sort = ref<'updatedAt' | 'createdAt' | 'expression'>('updatedAt')
 const stage = ref('')
 const page = ref(0)
 const mode = ref('smart')
 const revealed = ref(new Set<string>())
 const rows = ref<KnowledgeItem[]>()
 const active = ref<KnowledgeItem>()
-const meanings = ref<{ zh: string; ja: string; qualifier: string }[]>([])
+const meanings = ref<{ zh: string; ja: string; qualifier: string; en?: string; dictionaryId?: string }[]>([])
 const examples = ref<{ ja: string; zh: string }[]>([])
 const encounters = ref<{ id: string; source: string; context: string }[]>([])
 const failure = ref('')
@@ -27,14 +29,25 @@ watchEffect(onCleanup => {
   const text = normalized(query.value)
   const activeType = type.value
   const activeStage = stage.value
-  const activeTag = tag.value
+  const activeTags = [...new Set([tag.value, secondTag.value].filter(Boolean))]
+  const sortKey = sort.value
   const offset = page.value * pageSize
   const subscription = liveQuery(async () => {
-    const ids = activeTag ? new Set((await db.table('knowledgeTags').where('tagId').equals(activeTag).toArray()).map(value => value.itemId)) : null
-    const records = activeType ? db.knowledge.where('kind').equals(activeType).reverse() : db.knowledge.orderBy('updatedAt').reverse()
-    return records.filter(row => (!ids || ids.has(row.id))
+    const tagMatches = await Promise.all(activeTags.map(async id =>
+      new Set<string>((await db.table('knowledgeTags').where('tagId').equals(id).toArray()).map(value => value.itemId)),
+    ))
+    const matchingMeanings = new Set<string>()
+    if (text) {
+      await db.table('meanings').each(row => {
+        if ([row.zh, row.ja, row.qualifier, row.en || ''].some(value => normalized(value).includes(text))) matchingMeanings.add(row.itemId)
+      })
+    }
+    const index = db.knowledge.orderBy(sortKey)
+    const records = sortKey === 'expression' ? index : index.reverse()
+    return records.filter(row => tagMatches.every(ids => ids.has(row.id))
+      && (!activeType || row.kind === activeType)
       && (!activeStage || row.stage === Number(activeStage))
-      && (!text || [row.expression, row.kana, row.zh, row.ja, row.original].some(value => normalized(value).includes(text))))
+      && (!text || matchingMeanings.has(row.id) || [row.expression, row.kana, row.zh, row.ja, row.en || '', row.original].some(value => normalized(value).includes(text))))
       .offset(offset).limit(pageSize + 1).toArray()
   }).subscribe({
     next: value => { rows.value = value; failure.value = '' },
@@ -59,9 +72,9 @@ async function csv() {
   try {
     const output: string[][] = []
     await db.knowledge.orderBy('updatedAt').each(row => {
-      output.push([row.expression, row.kana, row.kind, row.zh, row.ja, row.source, String(row.encounters)])
+      output.push([row.expression, row.kana, row.kind, row.zh, row.ja, row.source, String(row.encounters), row.en || ''])
     })
-    const content = Papa.unparse({ fields: ['expression', 'kana', 'kind', 'zh', 'ja', 'source', 'encounters'], data: output }, { escapeFormulae: true })
+    const content = Papa.unparse({ fields: ['expression', 'kana', 'kind', 'zh', 'ja', 'source', 'encounters', 'en'], data: output }, { escapeFormulae: true })
     const url = URL.createObjectURL(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
@@ -79,6 +92,8 @@ async function csv() {
       <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义" @input="page = 0"></label>
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
       <label>标签<select aria-label="标签" v-model="tag" @change="page = 0"><option value="">全部</option><option v-for="label in taxonomy" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
+      <label>同时包含标签<select aria-label="同时包含标签" v-model="secondTag" @change="page = 0"><option value="">不限</option><option v-for="label in taxonomy" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
+      <label>排序<select aria-label="排序" v-model="sort" @change="page = 0"><option value="updatedAt">最近更新</option><option value="createdAt">最近收录</option><option value="expression">日语表达</option></select></label>
       <label>学习阶段<select v-model="stage" @change="page = 0"><option value="">全部</option><option v-for="n in 6" :key="n" :value="String(n - 1)">L{{ n - 1 }}</option></select></label>
       <label>振假名<select aria-label="振假名" v-model="mode"><option value="full">全量</option><option value="smart">智能</option><option value="test">测试</option><option value="immersion">沉浸</option></select></label>
     </div>
@@ -93,12 +108,14 @@ async function csv() {
         <ruby v-if="row.ruby.length && (mode === 'full' || (mode === 'smart' && row.stage < 3) || (mode === 'test' && revealed.has(row.id)))"><template v-for="(part, key) in row.ruby" :key="key">{{ part.text }}<rt>{{ part.reading }}</rt></template></ruby>
         <template v-else>{{ row.expression }}</template>
       </h2>
-      <p>{{ row.zh || row.ja || '释义待补充' }}</p>
+      <p>{{ row.zh || row.ja || row.en || '释义待补充' }}</p>
       <p class="muted">{{ kinds[row.kind] }} · L{{ row.stage }} · 遇见 {{ row.encounters }} 次</p>
       <button v-if="mode === 'test' && row.ruby.length" class="secondary" type="button" @click="revealed.has(row.id) ? revealed.delete(row.id) : revealed.add(row.id)">{{ revealed.has(row.id) ? '隐藏假名' : '显示假名' }}</button>
       <button type="button" class="secondary" @click="active?.id === row.id ? active = undefined : show(row)">{{ active?.id === row.id ? '收起详情' : '知识详情' }}</button>
       <div v-if="active?.id === row.id" class="workflow">
-        <p v-for="(meaning, index) in meanings" :key="index">{{ meaning.zh }} <span lang="ja">{{ meaning.ja }}</span> {{ meaning.qualifier }}</p>
+        <p v-for="(meaning, index) in meanings" :key="index">{{ meaning.zh }} <span lang="ja">{{ meaning.ja }}</span> {{ meaning.qualifier }} <span v-if="meaning.en" lang="en">{{ meaning.en }}</span>
+          <a v-if="meaning.dictionaryId" href="./dictionary/NOTICE.txt" target="_blank" rel="noopener">JMdict</a>
+        </p>
         <p v-for="(example, index) in examples" :key="index"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</p>
         <p v-if="active.collocations.length" lang="ja">{{ active.collocations.join('、') }}</p>
         <UsageJournal :key="active.id" :item-id="active.id" />

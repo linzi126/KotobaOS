@@ -15,7 +15,7 @@ export const inboxSchema = z.strictObject({
 export const knowledgeSchema = z.strictObject({
   id, kind, expression: text.trim().min(1), original: text, kana: text,
   ruby: z.array(z.strictObject({ text, reading: text })),
-  zh: text, ja: text, partOfSpeech: text, collocations: list, synonyms: list, antonyms: list,
+  zh: text, ja: text, en: text.optional(), partOfSpeech: text, collocations: list, synonyms: list, antonyms: list,
   restrictions: list, scenes: list, register: text, source: text, context: text, notes: text,
   favorite: z.boolean(), stage: z.number().int().min(0).max(5), encounters: z.number().int().min(0),
   provenance, confirmed: z.boolean(), createdAt: date, updatedAt: date,
@@ -27,7 +27,7 @@ const tagSchema = z.strictObject({
 })
 const item = { id, itemId: id }
 const timed = { ...item, createdAt: date }
-const meaning = z.strictObject({ ...item, zh: text, ja: text, qualifier: text })
+const meaning = z.strictObject({ ...item, zh: text, ja: text, qualifier: text, en: text.optional(), dictionaryId: text.optional() })
 const cards = z.strictObject({
   ...item,
   mode: z.enum(['reading', 'listening', 'recall', 'dictation', 'context']),

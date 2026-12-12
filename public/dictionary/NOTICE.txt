@@ -1,0 +1,17 @@
+Kotoba OS offline dictionary
+
+Contains data derived from JMdict, copyright Electronic Dictionary Research and Development Group (EDRDG).
+Jim Breen started the JMdict project in 1991. This distribution is not endorsed by EDRDG.
+
+Upstream JSON conversion: jmdict-simplified, release 3.6.2+20261208010459, common English edition.
+https://github.com/scriptin/jmdict-simplified/releases/tag/3.6.2%2B20261208010459
+Dictionary date: 2026-12-07. Source ZIP SHA-256:
+6f8cf9c5a04edc5f9f15d2a9f858cdd7fd2d7634c40820549dce8565ce579569
+
+Modifications: selected English glosses, indexed spelling and readings, applied reading and sense restrictions,
+and omitted other metadata from the original entries. The common-* JSON files are distributed under
+Creative Commons Attribution-ShareAlike 4.0 International.
+License: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+EDRDG additional attribution terms: https://www.edrdg.org/edrdg/licence.html
+Project documentation: https://www.edrdg.org/wiki/JMdict-EDICT_Dictionary_Project.html
+Local copies: CC-BY-SA-4.0.txt, EDRDG-LICENSE.txt, JMdict-project.txt

@@ -4,13 +4,15 @@ import { useRoute, useRouter } from 'vue-router'
 import { db } from '../data/db'
 import { confirmCandidates, draft, kinds, taxonomy, type Candidate } from '../data/organize'
 import { makePrompt, parseCandidates } from '../data/ai'
+import { lookupDictionary, segmentJapanese, type DictionaryEntry } from '../data/dictionary'
 import type { Inbox, KnowledgeItem } from '../data/model'
 
 const route = useRoute()
 const router = useRouter()
 const entry = ref<Inbox>()
 const loading = ref(true)
-const rows = ref<{ candidate: Candidate; selected: boolean; mergeId: string; matches: KnowledgeItem[] }[]>([])
+type DraftRow = { candidate: Candidate; selected: boolean; mergeId: string; matches: KnowledgeItem[]; dictionary: DictionaryEntry[]; dictionaryMessage: string }
+const rows = ref<DraftRow[]>([])
 const input = ref('')
 const busy = ref(false)
 const message = ref('')
@@ -18,13 +20,34 @@ const provenance = ref<'local' | 'ai'>('local')
 const knownLabels = new Set(taxonomy.flatMap(tag => [tag.label, ...tag.aliases]))
 const ai = ref(false)
 
-async function lookup(row: typeof rows.value[number]) {
+async function lookup(row: DraftRow) {
   row.mergeId = ''
-  row.matches = await db.knowledge.where('expression').equals(row.candidate.expression.trim().normalize('NFC')).toArray()
+  row.dictionary = []
+  row.dictionaryMessage = ''
+  const expression = row.candidate.expression
+  row.matches = await db.knowledge.where('expression').equals(expression.trim().normalize('NFC')).toArray()
+  if (row.candidate.kind === 'context' || row.candidate.kind === 'grammar') return
+  try {
+    const dictionary = await lookupDictionary(expression)
+    if (row.candidate.expression === expression) row.dictionary = dictionary
+  } catch {
+    if (row.candidate.expression === expression) row.dictionaryMessage = '无法读取离线词典，可继续手动整理。'
+  }
+}
+
+function useDictionary(row: DraftRow, entry: DictionaryEntry) {
+  const [id, kana, meanings] = entry
+  if (row.candidate.kana !== kana) row.mergeId = ''
+  row.candidate.kana = kana
+  for (const en of meanings) {
+    if (!row.candidate.meanings.some(meaning => meaning.en === en && meaning.dictionaryId === id)) {
+      row.candidate.meanings.push({ zh: '', ja: '', qualifier: '', en, dictionaryId: id })
+    }
+  }
 }
 
 async function setRows(candidates: Candidate[]) {
-  rows.value = candidates.map(candidate => ({ candidate, selected: true, mergeId: '', matches: [] }))
+  rows.value = candidates.map(candidate => ({ candidate, selected: true, mergeId: '', matches: [], dictionary: [], dictionaryMessage: '' }))
   await Promise.all(rows.value.map(lookup))
 }
 
@@ -47,6 +70,22 @@ async function split() {
   message.value = ''
   try { await setRows(raw.split(/\r?\n/).filter(line => line.trim()).map(line => draft(line, id, source))) }
   catch { message.value = '无法完成重复检查，请重试。' }
+}
+
+async function segment() {
+  if (!entry.value) return
+  const { raw, id, source } = entry.value
+  const words = segmentJapanese(raw)
+  if (!words.length) {
+    message.value = '此浏览器无法分词，或原文没有可分出的日语词。'
+    return
+  }
+  busy.value = true
+  provenance.value = 'local'
+  message.value = ''
+  try { await setRows(words.map(word => draft(word, id, source))) }
+  catch { message.value = '无法完成分词候选，请重试。' }
+  finally { busy.value = false }
 }
 
 async function importAI() {
@@ -83,6 +122,7 @@ async function save() {
       <p v-if="entry.status === 'filed'">这条原文已入库。<RouterLink to="/library">查看知识库</RouterLink></p>
       <template v-else>
         <button type="button" class="secondary" :disabled="busy" @click="split">按行提取候选</button>
+        <button type="button" class="secondary" :disabled="busy" @click="segment">日语分词</button>
         <details class="workflow" @toggle="ai = ($event.target as HTMLDetailsElement).open">
           <summary>用 AI 补全（手动复制）</summary>
           <p class="muted">以下提示包含原文。只在你确认内容可以外发时，复制到你选择的服务。</p>
@@ -105,10 +145,23 @@ async function save() {
             <label>知识类型<select v-model="row.candidate.kind" @change="row.mergeId = ''"><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
             <label>假名<input v-model="row.candidate.kana" lang="ja" @change="row.mergeId = ''"></label>
           </div>
+          <section v-if="row.dictionary.length" class="workflow">
+            <h3>JMdict 候选</h3>
+            <p class="muted">英语义项。请根据上下文选择读音和对应词义。</p>
+            <ul>
+              <li v-for="(item, n) in row.dictionary" :key="n">
+                <span lang="ja">{{ item[1] }}</span> · <span lang="en">{{ item[2].join('；') }}</span>
+                <button type="button" class="secondary" @click="useDictionary(row, item)">采用该词条</button>
+              </li>
+            </ul>
+            <a href="./dictionary/NOTICE.txt" target="_blank" rel="noopener">JMdict 来源与许可</a>
+          </section>
+          <p v-if="row.dictionaryMessage" class="muted">{{ row.dictionaryMessage }}</p>
           <div v-for="(meaning, meaningIndex) in row.candidate.meanings" :key="meaningIndex" class="form-grid">
             <label>中文释义<input v-model="meaning.zh"></label>
             <label>日语释义<input v-model="meaning.ja" lang="ja"></label>
             <label>词义备注<input v-model="meaning.qualifier"></label>
+            <label v-if="meaning.en !== undefined">英语释义<input v-model="meaning.en" lang="en"></label>
           </div>
           <button class="secondary" type="button" @click="row.candidate.meanings.push({ zh: '', ja: '', qualifier: '' })">添加释义</button>
           <fieldset class="tag-picker">

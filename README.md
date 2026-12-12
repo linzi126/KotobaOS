@@ -21,7 +21,7 @@ npm run test:e2e
 
 ## 整理原文
 
-CSV 使用 `raw` 列，`source` 可选。JSON 原文导入使用字符串数组或包含 `raw`、`source` 的对象数组，AI 交换 JSON 从单条收件箱记录的整理页验证。发现同形词时，由用户选择另存义项或记录再次遇见。当前本地候选依赖格式和词面规则，词典分词及自动释义仍在计划中。
+CSV 使用 `raw` 列，`source` 可选。JSON 原文导入使用字符串数组或包含 `raw`、`source` 的对象数组，AI 交换 JSON 从单条收件箱记录的整理页验证。发现同形词时，由用户选择另存义项或记录再次遇见。当前本地候选支持浏览器日语分词、词面规则及 JMdict 查词，JMdict 采用常用词英语义项。原形还原和自动中日文释义仍在计划中。
 
 ## 学习
 
@@ -29,6 +29,8 @@ CSV 使用 `raw` 列，`source` 可选。JSON 原文导入使用字符串数组�
 
 ## 文档
 
+- [功能验收清单](docs/FEATURE_CHECKLIST.md)
+- [离线词典数据与许可](docs/DICTIONARY.md)
 - [产品需求](docs/PRD.md)
 - [架构](docs/ARCHITECTURE.md)
 - [数据库](docs/DATABASE.md)

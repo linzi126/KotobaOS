@@ -24,7 +24,7 @@ export const taxonomy: Tag[] = [
   { id: 'structure:grammar', dimension: 'structure', label: '语法', parentId: null, aliases: [] },
 ]
 
-type Meaning = { zh: string; ja: string; qualifier: string }
+type Meaning = { zh: string; ja: string; qualifier: string; en?: string; dictionaryId?: string }
 type Example = { ja: string; zh: string }
 export type Candidate = {
   inboxId: string; expression: string; kind: KnowledgeItem['kind']; kana: string | null
@@ -138,11 +138,10 @@ export async function confirmCandidates(inboxId: string, selections: Selection[]
         itemId = existing.id
         await database.knowledge.update(itemId, { encounters: existing.encounters + 1, updatedAt: now })
       } else {
-        const primary = candidate.meanings[0]
         await database.knowledge.add(knowledgeSchema.parse({
           id: itemId, kind: type, expression, original: entry.raw, kana,
           ruby: kana ? [{ text: expression, reading: kana }] : [],
-          zh: primary?.zh || '', ja: primary?.ja || '', partOfSpeech: '',
+          zh: candidate.meanings.find(meaning => meaning.zh)?.zh || '', ja: candidate.meanings.find(meaning => meaning.ja)?.ja || '', en: candidate.meanings.find(meaning => meaning.en)?.en, partOfSpeech: '',
           collocations: candidate.collocations || [], synonyms: candidate.synonyms || [], antonyms: [],
           restrictions: candidate.usage ? [candidate.usage] : [], scenes: [], register: '',
           source: entry.source, context: entry.raw, notes: '', favorite: false, stage: 0,
@@ -159,8 +158,8 @@ export async function confirmCandidates(inboxId: string, selections: Selection[]
         }
       }
       const meanings = database.table('meanings')
-      for (const meaning of candidate.meanings.filter(value => value.zh || value.ja)) {
-        if (!await meanings.where('itemId').equals(itemId).filter(row => row.zh === meaning.zh && row.ja === meaning.ja && row.qualifier === meaning.qualifier).first()) {
+      for (const meaning of candidate.meanings.filter(value => value.zh || value.ja || value.en)) {
+        if (!await meanings.where('itemId').equals(itemId).filter(row => row.zh === meaning.zh && row.ja === meaning.ja && row.qualifier === meaning.qualifier && row.en === meaning.en && row.dictionaryId === meaning.dictionaryId).first()) {
           await meanings.add({ ...meaning, id: crypto.randomUUID(), itemId })
         }
       }

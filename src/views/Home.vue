@@ -2,8 +2,10 @@
 import { ref } from 'vue'
 import { capture } from '../data/db'
 import { useDashboard } from '../store'
+import { backupReminderDue, loadBackupPreferences } from '../data/storage-preferences'
 
 const dashboard = useDashboard()
+const remind = backupReminderDue(loadBackupPreferences())
 const raw = ref('')
 const source = ref('')
 const saving = ref(false)
@@ -28,6 +30,9 @@ async function save() {
     <p class="kicker" lang="ja">日本語知識・学習管理システム</p>
     <h1>日语学习工作台</h1>
   </div>
+  <p v-if="remind && dashboard.counts && (dashboard.counts.inbox || dashboard.counts.knowledge)" class="notice">
+    建议备份当前学习数据。<RouterLink to="/backup">打开备份</RouterLink>
+  </p>
   <div class="home-grid">
     <section class="panel capture" aria-labelledby="capture-title">
       <h2 id="capture-title">快速收录</h2>
