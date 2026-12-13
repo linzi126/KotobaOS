@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import { knowledgeSearchFields, meaningSearchFields, searchGrams } from './search-keys'
+import { indexedSearchFields, searchGrams } from './search-keys'
 import type { Inbox, KnowledgeItem } from './model'
 
 const initial = {
@@ -40,11 +40,21 @@ export class KotobaDB extends Dexie {
       knowledge: initial.knowledge + ',createdAt,encounters,*searchGrams',
       meanings: initial.meanings + ',*searchGrams',
     }).upgrade(async transaction => {
-      for (const [name, fields] of [['knowledge', knowledgeSearchFields], ['meanings', meaningSearchFields]] as const) {
+      for (const name of ['knowledge', 'meanings'] as const) {
+        const fields = indexedSearchFields[name]
         await transaction.table(name).toCollection().modify(row => { row.searchGrams = searchGrams(row, fields) })
       }
     })
-    for (const [name, fields] of [['knowledge', knowledgeSearchFields], ['meanings', meaningSearchFields]] as const) {
+    this.version(6).stores({
+      examples: initial.examples + ',*searchGrams',
+      encounters: initial.encounters + ',*searchGrams',
+    }).upgrade(async transaction => {
+      for (const name of ['examples', 'encounters'] as const) {
+        const fields = indexedSearchFields[name]
+        await transaction.table(name).toCollection().modify(row => { row.searchGrams = searchGrams(row, fields) })
+      }
+    })
+    for (const [name, fields] of Object.entries(indexedSearchFields)) {
       // Rebuild the derived index for regular saves, edits and backup restoration.
       const table = this.table(name)
       table.hook('creating', (_id, row) => { row.searchGrams = searchGrams(row, fields) })

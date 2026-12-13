@@ -8,7 +8,12 @@ export const knowledgeSearchFields = [
   'expression', 'kana', 'zh', 'ja', 'en', 'original', 'context', 'notes',
   'collocations', 'synonyms', 'antonyms', 'restrictions', 'source',
 ] as const
-export const meaningSearchFields = ['zh', 'ja', 'qualifier', 'en'] as const
+export const relatedSearchFields = {
+  meanings: ['zh', 'ja', 'qualifier', 'en'],
+  examples: ['ja', 'zh', 'source'],
+  encounters: ['context', 'source'],
+} as const
+export const indexedSearchFields = { knowledge: knowledgeSearchFields, ...relatedSearchFields }
 export const longTextMarker = '\u0000'
 const textLimit = 1024
 

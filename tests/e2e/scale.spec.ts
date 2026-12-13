@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { knowledgeSearchFields, searchGrams } from '../../src/data/search-keys'
+import { knowledgeSearchFields, relatedSearchFields, searchGrams } from '../../src/data/search-keys'
 
 test('50,000 条知识的分页、筛选、到期队列及备份往返', async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000)
@@ -8,7 +8,8 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
   const grams = Array.from({ length: 50_000 }, (_, index) => searchGrams({
     expression: '試験語' + index, zh: index === 1 ? '唯一命中词' : '测试词',
   }, knowledgeSearchFields))
-  const seedMs = await page.evaluate(async grams => {
+  const encounter = { id: 'perf-encounter', itemId: 'perf-00001', context: '共有サーバーの点検記録', source: '旧保守手順書', createdAt: '2026-02-01T00:00:00.000Z' }
+  const seedMs = await page.evaluate(async ({ grams, encounter }) => {
     const started = performance.now()
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('kotoba-os')
@@ -25,7 +26,7 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
     try {
       for (let start = 0; start < 50_000; start += 1000) {
         await new Promise<void>((resolve, reject) => {
-          const tx = database.transaction(['knowledge', 'cards', 'knowledgeTags', 'tags'], 'readwrite')
+          const tx = database.transaction(['knowledge', 'cards', 'knowledgeTags', 'tags', 'encounters'], 'readwrite')
           tx.oncomplete = () => resolve()
           tx.onerror = () => reject(tx.error)
           tx.onabort = () => reject(tx.error)
@@ -44,12 +45,13 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
           if (start === 0) {
             tx.objectStore('tags').add({ id: 'domain:ops', dimension: 'domain', label: '系统运维', aliases: [], parentId: null })
             tx.objectStore('knowledgeTags').add({ id: 'perf-tag', itemId: 'perf-00001', tagId: 'domain:ops', meaningId: null, confirmed: true, confidence: null })
+            tx.objectStore('encounters').add(encounter)
           }
         })
       }
       return Math.round(performance.now() - started)
     } finally { database.close() }
-  }, grams)
+  }, { grams, encounter: { ...encounter, searchGrams: searchGrams(encounter, relatedSearchFields.encounters) } })
   await page.getByRole('link', { name: '知识库', exact: true }).click()
   await expect(page.locator('article')).toHaveCount(30, { timeout: 10_000 })
   await page.getByLabel('排序', { exact: true }).selectOption('encounters')
@@ -89,12 +91,16 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
     const previewMs = Date.now() - previewStart
     const restoreStart = Date.now()
     await other.getByRole('button', { name: '确认合并' }).click()
-    await expect(other.getByText(/新增 100002 条/)).toBeVisible({ timeout: 60_000 })
+    await expect(other.getByText(/新增 100003 条/)).toBeVisible({ timeout: 60_000 })
     const restoreMs = Date.now() - restoreStart
     await other.getByRole('link', { name: '知识库', exact: true }).click()
     await other.getByLabel('搜索知识').fill('唯一命中词')
     await expect(other.locator('article')).toHaveCount(1)
     await expect(other.locator('article')).toContainText('試験語1')
+    await other.getByLabel('搜索知识').fill('存在しない遭遇')
+    await expect(other.locator('article')).toHaveCount(0)
+    await other.getByLabel('搜索知识').fill('共有サーバーの点検記録')
+    await expect(other.locator('article h2')).toHaveText('試験語1')
     await other.getByRole('link', { name: '学习', exact: true }).click()
     await expect(other.getByText(/此模式到期 50000 张/)).toBeVisible()
     console.log(JSON.stringify({ seedMs, searchMs, filterMs, queueMs, exportMs, previewMs, restoreMs }))

@@ -153,10 +153,10 @@ watchEffect(onCleanup => {
       && (!weakIds || weakIds.has(row.id))
       && (!activeType || row.kind === activeType)
       && (!activeStage || row.stage === Number(activeStage))
-      && (!matches || matches.meaningIds.has(row.id) || (wordIds ? wordIds.has(row.id) : includesText(row, knowledgeSearchFields, text)))
+      && (!matches || matches.relatedIds.has(row.id) || (wordIds ? wordIds.has(row.id) : includesText(row, knowledgeSearchFields, text)))
     const direction = sortKey === 'expression' ? 1 : -1
-    if (wordIds && matches && wordIds.size + matches.meaningIds.size <= directSearchLimit) {
-      const ids = [...new Set([...wordIds, ...matches.meaningIds])]
+    if (wordIds && matches && wordIds.size + matches.relatedIds.size <= directSearchLimit) {
+      const ids = [...new Set([...wordIds, ...matches.relatedIds])]
       const candidates = (await db.knowledge.bulkGet(ids)).filter((row): row is KnowledgeItem =>
         row !== undefined && row[sortKey] !== undefined && matchesRow(row))
       candidates.sort((left, right) => direction * (indexedDB.cmp(left[sortKey], right[sortKey]) || indexedDB.cmp(left.id, right.id)))

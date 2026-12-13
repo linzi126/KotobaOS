@@ -43,17 +43,22 @@ describe('本地数据与备份', () => {
       id: 'review', itemId: 'item', cardId: 'card', createdAt: now, rating: 3, snapshot: { reps: 1 },
     })
     await source.table('meanings').add({ id: 'meaning', itemId: 'item', ja: '構造を考える', zh: '规划结构', qualifier: '' })
+    await source.table('examples').add({ id: 'example', itemId: 'item', ja: '差分を確認します。', zh: '', source: '' })
+    await source.table('encounters').add({ id: 'encounter', itemId: 'item', createdAt: now, context: '旧仕様書の記述', source: '' })
     const backup = await exportBackup(source)
-    expect(backup.tables.knowledge[0]).not.toHaveProperty('searchGrams')
-    expect(backup.tables.meanings[0]).not.toHaveProperty('searchGrams')
-    expect(await restoreBackup(backup, target)).toEqual({ added: 6, identical: 0 })
+    for (const name of ['knowledge', 'meanings', 'examples', 'encounters'] as const) {
+      expect(backup.tables[name][0]).not.toHaveProperty('searchGrams')
+    }
+    expect(await restoreBackup(backup, target)).toEqual({ added: 8, identical: 0 })
     expect((await exportBackup(target)).tables).toEqual(backup.tables)
     expect((await libraryTextMatches('ぷらんをたてる', target)).wordIds).toEqual(new Set())
-    expect((await libraryTextMatches('规划结构', target)).meaningIds).toEqual(new Set(['item']))
+    expect((await libraryTextMatches('规划结构', target)).relatedIds).toEqual(new Set(['item']))
+    expect((await libraryTextMatches('差分', target)).relatedIds).toEqual(new Set(['item']))
+    expect((await libraryTextMatches('旧仕様書', target)).relatedIds).toEqual(new Set(['item']))
     await target.knowledge.update('item', { kana: 'ぷらんをたてる' })
     expect((await libraryTextMatches('ぷらんをたてる', target)).wordIds).toEqual(new Set(['item']))
     await target.knowledge.update('item', { kana: 'せっけい' })
-    expect(await restoreBackup(backup, target)).toEqual({ added: 0, identical: 6 })
+    expect(await restoreBackup(backup, target)).toEqual({ added: 0, identical: 8 })
   })
 
   it('拒绝未知版本、重复 ID、无效关联和空白收录', async () => {
@@ -107,10 +112,30 @@ describe('本地数据与备份', () => {
     await old.table('meanings').add({ id: 'old-meaning', itemId: 'old-word', zh: '兑现承诺' })
     old.close()
     expect((await libraryTextMatches('やくそく', source)).wordIds).toEqual(new Set(['old-word']))
-    expect((await libraryTextMatches('兑现承诺', source)).meaningIds).toEqual(new Set(['old-word']))
+    expect((await libraryTextMatches('兑现承诺', source)).relatedIds).toEqual(new Set(['old-word']))
     expect((await libraryTextMatches('末尾にも記録', source)).wordIds).toEqual(new Set(['old-word']))
     expect((await libraryTextMatches('abc', source)).wordIds).toEqual(new Set(['old-word']))
     expect((await source.knowledge.get('old-word'))?.original.endsWith('記録がある')).toBe(true)
+  })
+
+  it('从 v5 升级后索引独立例句和遇见语境，更新或删除后不会残留命中', async () => {
+    const old = new Dexie('test-source')
+    old.version(5).stores({
+      knowledge: 'id,expression,kana,kind,stage,updatedAt,createdAt,encounters,*searchGrams',
+      meanings: 'id,itemId,*searchGrams',
+      examples: 'id,itemId',
+      encounters: 'id,itemId,createdAt',
+    })
+    await old.table('examples').add({ id: 'old-example', itemId: 'old-word', zh: '版本回退流程' })
+    await old.table('encounters').add({ id: 'old-encounter', itemId: 'old-word', context: '長い原文'.repeat(400) + '切替後に記録' })
+    old.close()
+    expect((await libraryTextMatches('回退流程', source)).relatedIds).toEqual(new Set(['old-word']))
+    expect((await libraryTextMatches('切替後に記録', source)).relatedIds).toEqual(new Set(['old-word']))
+    await source.table('examples').update('old-example', { zh: '中途恢复处理' })
+    expect((await libraryTextMatches('回退流程', source)).relatedIds).toEqual(new Set())
+    expect((await libraryTextMatches('恢复处理', source)).relatedIds).toEqual(new Set(['old-word']))
+    await source.table('encounters').delete('old-encounter')
+    expect((await libraryTextMatches('切替後に記録', source)).relatedIds).toEqual(new Set())
   })
 
 })

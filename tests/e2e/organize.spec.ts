@@ -49,6 +49,11 @@ test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
   await expect(page.locator('article')).toHaveCount(0)
   await page.getByLabel('同时包含标签').selectOption('domain:it')
   await expect(page.locator('article')).toHaveCount(1)
+  await page.getByLabel('搜索知识').fill('例句には存在しない')
+  await expect(page.locator('article')).toHaveCount(0)
+  await page.getByLabel('搜索知识').fill('旧版に切り戻す')
+  await expect(page.locator('article h2')).toContainText('切り戻す')
+  await page.getByLabel('搜索知识').fill('')
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出知识 CSV' }).click()
   const downloaded = await downloading

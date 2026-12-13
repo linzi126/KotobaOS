@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { db, type KotobaDB } from './db'
 import { tables, type Row, type TableName } from './model'
+import { indexedSearchFields } from './search-keys'
 
 const names = Object.keys(tables) as TableName[]
 const envelope = z.strictObject({
@@ -63,7 +64,7 @@ export function parseBackup(value: unknown): Backup {
 }
 
 function portableRow(name: TableName, row: Row) {
-  if (name !== 'knowledge' && name !== 'meanings') return row
+  if (!Object.hasOwn(indexedSearchFields, name)) return row
   const { searchGrams: _derived, ...data } = row
   return data
 }
