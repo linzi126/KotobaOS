@@ -88,6 +88,11 @@ async function checkQuietly() {
 export function startUpdates() {
   if (started || !('serviceWorker' in navigator)) return
   started = true
+  // 告诉新下载的 Service Worker：本页面会显示更新提示，请等待用户确认（见 public/sw-legacy.js）。
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'kotoba-update-aware?') event.ports[0]?.postMessage(true)
+  })
+  navigator.serviceWorker.startMessages()
   update = registerSW({
     onNeedRefresh() {
       markAvailable()
@@ -164,4 +169,20 @@ export async function applyUpdate() {
     updateApplying.value = false
     updateMessage.value = '现在无法应用更新，请稍后重试。'
   }
+}
+
+// 新版接管后，旧页面再加载页面文件可能失败：没有未保存输入时刷新一次，进入新版。
+const chunkReloadKey = 'kotoba-chunk-reload'
+export function reloadForMissingChunk(target?: string) {
+  try {
+    if (sessionStorage.getItem(chunkReloadKey)) return false
+    if (!noUnsavedInput()) return false
+    sessionStorage.setItem(chunkReloadKey, '1')
+  } catch { return false }
+  if (target) window.location.hash = target
+  window.location.reload()
+  return true
+}
+export function clearChunkReloadFlag() {
+  try { sessionStorage.removeItem(chunkReloadKey) } catch { /* 无需处理。 */ }
 }
