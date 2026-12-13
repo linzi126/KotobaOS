@@ -65,12 +65,14 @@
 - [x] Cloud Chromium 验证 360px 移动布局与核心原文流程离线可用。证据：`phase-one.spec.ts`、`organize.spec.ts`、`study.spec.ts`。
 - [x] 真实浏览器 50,000 条知识及学习卡的分页、过滤和复习队列。证据：`scale.spec.ts`。
 - [x] 50,000 条知识、50,000 张卡片的明文备份、预览与完整恢复。证据：`scale.spec.ts`。
-- [ ] 大批量原始文件导入耗时、旧版 PWA 升级离线测试、Android／iOS 真机和桌面浏览器矩阵。
+- [x] 50,000 条 TXT 原文的预览、写入进度和重开分页。证据：`raw-import.spec.ts`。
+- [x] PWA 更新可确认后刷新，验证新版离线保留原文，以及真实旧发布 `ecdaab5` 更新后的无损重开。证据：`pwa-upgrade.spec.ts`、[测试记录](TEST_PLAN.md)。
+- [ ] Android／iOS 真机和完整桌面浏览器矩阵。已验证 Chromium 全量和 Firefox 离线子集，当前环境缺少 WebKit 系统库，详见 [测试记录](TEST_PLAN.md)。
 - [x] 跟随系统、浅色、深色主题切换，刷新后保留设置。证据：`organize.spec.ts`。
 - [x] 手机五项图标底栏和更多面板，支持触屏切换、拖动关闭、键盘焦点恢复和桌面响应式切换。证据：`mobile-navigation.spec.ts`。
 - [ ] 中日文界面切换、全页面视觉验收、安装体验验收。
 - [x] GitHub Pages 正式发布，页面及构建资源可访问。
-- [x] 新版本自动检测与更新提示、升级后显示更新要点，有未保存输入时不自动刷新。证据：`app-update.test.ts`、`app-update.spec.ts`。
+- [x] 回到前台和每小时检查新版本，离开应用且无未保存输入时后台自动更新，升级后显示更新要点。证据：`app-update.test.ts`、`app-update.spec.ts`。
 - [ ] 正式站点的独立端到端验收。
 
 ## P1 · 进阶应用

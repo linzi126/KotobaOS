@@ -17,6 +17,8 @@ const status: Record<Inbox['status'], string> = {
 const pending = ref<{ name: string; entries: Awaited<ReturnType<typeof parseRawFile>> }>()
 const message = ref('')
 const importing = ref(false)
+const fileBusy = ref<'read' | 'write'>()
+const written = ref(0)
 
 const chosen = ref<Inbox[]>([])
 const batchOpen = ref(false)
@@ -57,26 +59,29 @@ async function previewFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
+  if (!file || importing.value) return
   importing.value = true
+  fileBusy.value = 'read'
   pending.value = undefined
   message.value = ''
   try { pending.value = { name: file.name, entries: await parseRawFile(file) } }
   catch (error) { message.value = error instanceof Error ? error.message : '文件解析失败。' }
-  finally { importing.value = false }
+  finally { importing.value = false; fileBusy.value = undefined }
 }
 
 async function confirmImport() {
   if (!pending.value || importing.value) return
   importing.value = true
+  fileBusy.value = 'write'
+  written.value = 0
   message.value = ''
   try {
-    const count = await importRawFile(pending.value.name, pending.value.entries)
+    const count = await importRawFile(pending.value.name, pending.value.entries, db, value => { written.value = value })
     pending.value = undefined
     page.value = 0
     message.value = '已收录 ' + count + ' 条原文。'
   } catch { message.value = '导入失败，原有数据未变更。' }
-  finally { importing.value = false }
+  finally { importing.value = false; fileBusy.value = undefined }
 }
 
 watchEffect(onCleanup => {
@@ -100,6 +105,11 @@ watchEffect(onCleanup => {
     <p class="muted">TXT 每行一条。CSV 使用 raw 和可选 source 列。JSON 为原文字符串或含 raw、source 的对象数组。</p>
     <label for="raw-file">选择原文文件</label>
     <input id="raw-file" type="file" accept=".txt,.csv,.json" :disabled="importing" @change="previewFile">
+    <p v-if="fileBusy === 'read'" role="status">正在读取和校验文件…</p>
+    <div v-if="fileBusy === 'write' && pending" class="workflow">
+      <progress aria-label="原文导入进度" :value="written" :max="pending.entries.length"></progress>
+      <p class="muted">处理中 {{ written }} / {{ pending.entries.length }} 条</p>
+    </div>
     <template v-if="pending">
       <h2>导入预览</h2><p>{{ pending.name }} · {{ pending.entries.length }} 条</p>
       <ul><li v-for="(item, index) in pending.entries.slice(0, 5)" :key="index" class="raw-text">{{ item.raw }}</li></ul>

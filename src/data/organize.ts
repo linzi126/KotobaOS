@@ -92,14 +92,19 @@ export async function parseRawFile(file: Pick<File, 'name' | 'text'>): Promise<R
   return entries
 }
 
-export async function importRawFile(name: string, entries: RawEntry[], database = db) {
+export async function importRawFile(name: string, entries: RawEntry[], database = db, onProgress?: (written: number) => void) {
   if (!entries.length || entries.some(entry => !entry.raw.trim())) throw new Error('没有有效原文。')
   const now = new Date().toISOString()
   // Atomic import, with one audit record for the batch.
   await database.transaction('rw', [database.inbox, database.table('imports')], async () => {
-    await database.inbox.bulkAdd(entries.map(entry => ({
-      ...entry, id: crypto.randomUUID(), status: 'pending', createdAt: now, updatedAt: now,
-    })))
+    const batchSize = 500
+    for (let offset = 0; offset < entries.length; offset += batchSize) {
+      const chunk = entries.slice(offset, offset + batchSize)
+      await database.inbox.bulkAdd(chunk.map(entry => ({
+        ...entry, id: crypto.randomUUID(), status: 'pending', createdAt: now, updatedAt: now,
+      })))
+      onProgress?.(offset + chunk.length)
+    }
     await database.table('imports').add({ id: crypto.randomUUID(), createdAt: now, name, count: entries.length })
   })
   return entries.length
