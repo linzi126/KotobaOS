@@ -24,7 +24,7 @@ onScopeDispose(() => synthesis?.removeEventListener('voiceschanged', read))
     <p v-if="!synthesis">当前浏览器不支持语音合成。</p>
     <template v-else>
       <p class="muted">浏览器报告 {{ rows.length }} 个语音，其中日语 {{ rows.filter(row => row.japanese).length }} 个（{{ checkedAt }} 读取）。
-        安卓 Chrome 只列出系统“首选引擎”提供的语音；数量为 0 时，通常是首选引擎不是“Google 语音服务”，或 Chrome 需要强行停止后重开。</p>
+        安卓 Chrome 只列出系统“首选引擎”提供的语音。日语为 0 个时，请在“日语语音”里选“内置离线日语引擎”（默认已选），它不依赖手机的朗读设置。</p>
       <ul v-if="rows.length">
         <li v-for="(row, index) in rows" :key="index" :class="{ 'voice-ja': row.japanese }">
           {{ row.name }} · {{ row.lang || '未标语言' }} · {{ row.local ? '本机' : '联网' }}<template v-if="row.isDefault"> · 默认</template>

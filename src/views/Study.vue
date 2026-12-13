@@ -8,7 +8,7 @@ import { Rating, type Grade } from 'ts-fsrs'
 import { db } from '../data/db'
 import { commitReview, enrollExisting, getPlan, nextCard, readStudyDraft, readStudyRound, resetStudyRound, resumeStudyCard, saveStudyDraft } from '../data/study'
 import { answerHints, compareDictation, gradeDictation } from '../data/dictation'
-import { japaneseVoices, missingVoiceHelp, playbackFailedHelp, utteranceLang, voiceLabel } from '../data/speech'
+import { useJapanesePlayer } from '../data/japanese-player'
 import type { StudyMode } from '../data/study-card'
 
 const router = useRouter()
@@ -22,8 +22,7 @@ const playing = ref(false)
 const plays = ref(0)
 let playbackId = 0
 let replayTimer: ReturnType<typeof setTimeout> | undefined
-const voiceName = ref('')
-const voices = ref<SpeechSynthesisVoice[]>([])
+const player = useJapanesePlayer()
 const task = ref<Awaited<ReturnType<typeof nextCard>>>()
 const plan = ref<Awaited<ReturnType<typeof getPlan>>>()
 const answer = ref('')
@@ -41,13 +40,7 @@ const differences = computed(() => task.value && mode.value === 'dictation' && r
   ? compareDictation(answer.value, task.value.item.expression, task.value.item.kana) : undefined)
 const diffLabels = { missing: '漏写', extra: '多写', wrong: '写错' }
 const gloss = computed(() => task.value?.item.zh || task.value?.item.ja || task.value?.item.en || '')
-const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechSynthesis : undefined
 const hintOptions = computed(() => task.value ? answerHints(task.value.item.kana || task.value.item.expression) : [])
-
-function loadVoices() {
-  voices.value = synthesis ? japaneseVoices(synthesis.getVoices()) : []
-  if (!voices.value.some(voice => voice.name === voiceName.value)) voiceName.value = voices.value[0]?.name || ''
-}
 
 async function load(resume = false) {
   busy.value = true
@@ -93,43 +86,31 @@ function stopPlayback() {
   playbackId++
   clearTimeout(replayTimer)
   playing.value = false
-  synthesis?.cancel()
+  player.cancel()
 }
 
 function speak() {
   stopPlayback()
-  const player = synthesis
-  if (!task.value || !player) {
-    audioMessage.value = '当前浏览器不支持语音合成。'
-    return
-  }
-  loadVoices()
-  const voice = voices.value.find(entry => entry.name === voiceName.value)
-  audioMessage.value = voice ? '' : missingVoiceHelp
+  if (!task.value) return
+  audioMessage.value = ''
   const id = playbackId
   const text = task.value.item.expression
   playing.value = true
   function play() {
     if (id !== playbackId) return
-    function fail() {
-      if (id !== playbackId) return
-      playing.value = false
-      audioMessage.value = playbackFailedHelp
-    }
-    try {
-      const utterance = new SpeechSynthesisUtterance(text)
-      if (voice) utterance.voice = voice
-      utterance.lang = utteranceLang(voice)
-      utterance.rate = speed.value
-      utterance.onstart = () => { if (id === playbackId) plays.value++ }
-      utterance.onend = () => {
+    player.playOnce(text, speed.value, {
+      onStart: () => { if (id === playbackId) plays.value++ },
+      onEnd: () => {
         if (id !== playbackId) return
         if (loop.value && !revealed.value) replayTimer = setTimeout(play, 600)
         else playing.value = false
-      }
-      utterance.onerror = fail
-      player?.speak(utterance)
-    } catch { fail() }
+      },
+      onError: messageText => {
+        if (id !== playbackId) return
+        playing.value = false
+        audioMessage.value = messageText
+      },
+    })
   }
   play()
 }
@@ -182,8 +163,6 @@ async function enroll() {
 }
 
 onMounted(async () => {
-  loadVoices()
-  synthesis?.addEventListener('voiceschanged', loadVoices)
   try {
     const prefs = (await db.table('settings').get('study-preferences'))?.value
     if (Number.isInteger(prefs?.minutes) && prefs.minutes >= 1 && prefs.minutes <= 90) minutes.value = prefs.minutes
@@ -194,7 +173,6 @@ onMounted(async () => {
   } catch { message.value = '读取学习设置失败。' }
 })
 onUnmounted(() => {
-  synthesis?.removeEventListener('voiceschanged', loadVoices)
   stopPlayback()
 })
 </script>
@@ -220,12 +198,13 @@ onUnmounted(() => {
     <template v-if="mode === 'dictation'">
       <h2>听写</h2>
       <div class="form-grid">
-        <label>日语语音<select v-model="voiceName" :disabled="!voices.length"><option v-if="!voices.length" value="">系统默认日语（未检测到日语语音）</option><option v-for="voice in voices" :key="voice.voiceURI" :value="voice.name">{{ voiceLabel(voice) }}</option></select></label>
+        <label>日语语音<select :value="player.choice.value" @change="player.choose(($event.target as HTMLSelectElement).value)"><option v-for="option in player.options.value" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
         <label>语速（倍）<input v-model.number="speed" type="range" min="0.5" max="1.5" step="0.05">{{ speed }}</label>
       </div>
       <label v-if="!revealed" class="check"><input v-model="loop" type="checkbox"> 循环播放</label>
       <button class="secondary" type="button" @click="playing ? stopPlayback() : speak()">{{ playing ? '停止播放' : '播放日语' }}</button>
       <p class="muted">本题已播放 {{ plays }} 次</p>
+      <p v-if="player.offlineStatus.value" class="muted" role="status">{{ player.offlineStatus.value }}</p>
       <p v-if="audioMessage" role="status">{{ audioMessage }}</p>
       <VoiceDiagnostics />
     </template>

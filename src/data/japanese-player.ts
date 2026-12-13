@@ -1,0 +1,103 @@
+// 统一的日语朗读：可选系统日语语音或内置离线引擎。
+// 系统没有任何日语语音时默认使用离线引擎，不再把日语交给可能读成中文的系统默认引擎。
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { japaneseVoices, playbackFailedHelp, utteranceLang, voiceLabel } from './speech'
+import { offlineDownloadSize, offlineProgress, offlineState, prepareOffline, speakOffline, stopOffline, unlockAudio } from '../tts/offline-speech'
+
+export const OFFLINE_VOICE = 'offline'
+export const SYSTEM_DEFAULT_VOICE = 'system'
+const choiceKey = 'kotoba-voice-choice'
+
+export function defaultVoiceChoice(stored: string | null, available: readonly string[]) {
+  if (stored === OFFLINE_VOICE || stored === SYSTEM_DEFAULT_VOICE) return stored
+  if (stored && available.includes(stored)) return stored
+  return available[0] ?? OFFLINE_VOICE
+}
+
+function readChoice() {
+  try { return localStorage.getItem(choiceKey) } catch { return null }
+}
+
+export type PlayHandlers = { onStart: () => void; onEnd: () => void; onError: (message: string) => void }
+
+export function useJapanesePlayer() {
+  const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechSynthesis : undefined
+  const voices = ref<SpeechSynthesisVoice[]>([])
+  const choice = ref(OFFLINE_VOICE)
+  let explicit = false
+  let generation = 0
+
+  const options = computed(() => [
+    ...voices.value.map(voice => ({ value: voice.voiceURI, label: voiceLabel(voice) })),
+    { value: OFFLINE_VOICE, label: '内置离线日语引擎' },
+    { value: SYSTEM_DEFAULT_VOICE, label: '系统默认（可能不是日语）' },
+  ])
+  const offlineStatus = computed(() => {
+    if (choice.value !== OFFLINE_VOICE) return ''
+    if (offlineState.value === 'loading') {
+      const percent = Math.round(offlineProgress.value * 100)
+      return '正在准备离线日语引擎…' + (percent > 0 ? percent + '%' : '') + '首次需下载约 ' + offlineDownloadSize + '，可能需要几分钟，请保持页面打开；之后断网也能朗读。'
+    }
+    if (offlineState.value === 'error') return '离线日语引擎加载失败，请联网后重试。'
+    return ''
+  })
+
+  function loadVoices() {
+    voices.value = synthesis ? japaneseVoices(synthesis.getVoices()) : []
+    const stored = explicit ? choice.value : readChoice()
+    choice.value = defaultVoiceChoice(stored, voices.value.map(voice => voice.voiceURI))
+  }
+
+  function choose(value: string) {
+    explicit = true
+    choice.value = value
+    try { localStorage.setItem(choiceKey, value) } catch { /* 仅本次生效。 */ }
+    if (value === OFFLINE_VOICE) void prepareOffline().catch(() => undefined)
+  }
+
+  function cancel() {
+    generation++
+    stopOffline()
+    synthesis?.cancel()
+  }
+
+  // 播放一遍 text。调用方负责循环与计数。
+  function playOnce(text: string, rate: number, handlers: PlayHandlers) {
+    const id = ++generation
+    const isCurrent = () => id === generation
+    if (choice.value === OFFLINE_VOICE) {
+      unlockAudio()
+      speakOffline(text, rate, () => { if (isCurrent()) handlers.onStart() }, isCurrent)
+        .then(() => { if (isCurrent()) handlers.onEnd() })
+        .catch(() => { if (isCurrent()) handlers.onError('离线日语引擎无法播放，请联网后重试，或改用系统日语语音。') })
+      return
+    }
+    if (!synthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      handlers.onError('当前浏览器不支持系统语音，请改用“内置离线日语引擎”。')
+      return
+    }
+    const voice = voices.value.find(entry => entry.voiceURI === choice.value)
+    try {
+      synthesis.cancel()
+      const utterance = new SpeechSynthesisUtterance(text)
+      if (voice) utterance.voice = voice
+      utterance.lang = utteranceLang(voice)
+      utterance.rate = rate
+      utterance.onstart = () => { if (isCurrent()) handlers.onStart() }
+      utterance.onend = () => { if (isCurrent()) handlers.onEnd() }
+      utterance.onerror = () => { if (isCurrent()) handlers.onError(playbackFailedHelp) }
+      synthesis.speak(utterance)
+    } catch { handlers.onError(playbackFailedHelp) }
+  }
+
+  onMounted(() => {
+    loadVoices()
+    synthesis?.addEventListener('voiceschanged', loadVoices)
+  })
+  onScopeDispose(() => {
+    cancel()
+    synthesis?.removeEventListener('voiceschanged', loadVoices)
+  })
+
+  return { voices, choice, options, offlineStatus, choose, playOnce, cancel, loadVoices }
+}
