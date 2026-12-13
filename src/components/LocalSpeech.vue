@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
+import { japaneseVoices, missingVoiceHelp, playbackFailedHelp, utteranceLang, voiceLabel } from '../data/speech'
 
 const props = defineProps<{ text: string }>()
-const synthesis = window.speechSynthesis
+const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechSynthesis : undefined
 const voices = ref<SpeechSynthesisVoice[]>([])
 const voiceId = ref('')
 const rate = ref(1)
@@ -14,7 +15,7 @@ let generation = 0
 let timer: ReturnType<typeof setTimeout>
 
 function loadVoices() {
-  voices.value = synthesis?.getVoices().filter(voice => voice.localService && /^ja(?:-|$)/i.test(voice.lang)) || []
+  voices.value = synthesis ? japaneseVoices(synthesis.getVoices()) : []
   if (!voices.value.some(voice => voice.voiceURI === voiceId.value)) voiceId.value = voices.value[0]?.voiceURI || ''
 }
 
@@ -27,18 +28,20 @@ function stop() {
 
 function play() {
   stop()
-  const voice = voices.value.find(value => value.voiceURI === voiceId.value)
-  if (!voice || !synthesis || typeof SpeechSynthesisUtterance === 'undefined') {
-    status.value = '浏览器没有可用的本地日语语音。'
+  if (!synthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+    status.value = '当前浏览器不支持语音合成。'
     return
   }
+  const player = synthesis
+  loadVoices()
+  const voice = voices.value.find(value => value.voiceURI === voiceId.value)
   const current = generation
-  status.value = ''
+  status.value = voice ? '' : missingVoiceHelp
   function speak() {
-    if (current !== generation || !voice) return
+    if (current !== generation) return
     const utterance = new SpeechSynthesisUtterance(props.text)
-    utterance.voice = voice
-    utterance.lang = voice.lang
+    if (voice) utterance.voice = voice
+    utterance.lang = utteranceLang(voice)
     utterance.rate = rate.value
     utterance.onstart = () => { if (current === generation) count.value++ }
     utterance.onend = () => {
@@ -49,13 +52,13 @@ function play() {
     utterance.onerror = () => {
       if (current !== generation) return
       playing.value = false
-      status.value = '日语播放失败，请重试。'
+      status.value = playbackFailedHelp
     }
     playing.value = true
-    try { synthesis.speak(utterance) }
+    try { player.speak(utterance) }
     catch {
       playing.value = false
-      status.value = '日语播放失败，请重试。'
+      status.value = playbackFailedHelp
     }
   }
   speak()
@@ -75,8 +78,8 @@ onScopeDispose(() => {
 <template>
   <div class="form-grid">
     <label>日语语音<select v-model="voiceId" :disabled="!voices.length">
-      <option v-if="!voices.length" value="">未检测到本地日语语音</option>
-      <option v-for="voice in voices" :key="voice.voiceURI" :value="voice.voiceURI">{{ voice.name }}</option>
+      <option v-if="!voices.length" value="">系统默认日语（未检测到日语语音）</option>
+      <option v-for="voice in voices" :key="voice.voiceURI" :value="voice.voiceURI">{{ voiceLabel(voice) }}</option>
     </select></label>
     <label>语速<input v-model.number="rate" type="range" min="0.5" max="1.5" step="0.1"> {{ rate.toFixed(1) }} 倍</label>
   </div>
@@ -86,5 +89,5 @@ onScopeDispose(() => {
     <button v-if="playing" type="button" class="secondary" @click="stop">停止播放</button>
     <p v-if="count" class="muted">已播放 {{ count }} 次</p>
   </div>
-  <p v-if="status" role="alert">{{ status }}</p>
+  <p v-if="status" role="status">{{ status }}</p>
 </template>
