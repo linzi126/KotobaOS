@@ -12,13 +12,14 @@ export default defineConfig({
         short_name: 'Kotoba OS',
         description: '个人日语知识积累与科学学习系统',
         lang: 'zh-CN',
-        theme_color: '#f5f3ea',
-        background_color: '#f5f3ea',
+        theme_color: '#f8f6f2',
+        background_color: '#f8f6f2',
         display: 'standalone',
         start_url: './',
         icons: [
           { src: './icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: './icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+          { src: './icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: './icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
