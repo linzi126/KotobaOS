@@ -84,3 +84,7 @@ Phase 1 使用 Vitest 和 fake-indexeddb 验证原文保存、重开、备份、
 - 36 项 Vitest、18 项 Chromium Playwright 和生产构建通过。双版本 Worker 等待用户确认，升级后重载及离线查看原文。另以实际发布 `ecdaab5` 的生产构建切换到新版，等待旧页退出后自动激活，通过 390px 视口的原文保留与离线重开。
 - Chromium 真实文件导入 50,000 条 TXT 原文，预览 550 毫秒，确认至提交 15,442 毫秒。验证进度到达 50,000、每页仅渲染 30 条以及重开后仍为 1,667 页。耗时为该次并行测试环境实测值。
 - Firefox 162 通过 4 项离线用例，覆盖离线查词、自动整理、备份与恢复以及更新前后原文保留。Linux WebKit 27.2 可下载，启动因缺少 `libgtk-4.so.1`、`libgraphene-1.0.so.0`、`libharfbuzz-icu.so.0`、`libmanette-0.2.so.0`、`libhyphen.so.0` 和 `libGLESv2.so.2` 阻塞。当前环境无 Android 或 iOS 真机，安装与语音仍待真机验证。
+
+## 版本更新提示与语音诊断
+
+40 项 Vitest、19 项 Chromium Playwright 和生产构建通过。单元测试覆盖版本比较、CHANGELOG 最新一节解析和有未保存输入时禁止自动刷新。浏览器测试在 412px 视口验证升级后提示本次更新内容、关闭后不再出现、首次打开不提示。新版本就绪提示沿用 `pwa-upgrade.spec.ts` 的验收，另在回到前台和每小时触发检查更新。

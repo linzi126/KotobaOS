@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { rememberVersion } from './pwa'
 import App from './App.vue'
 import Home from './views/Home.vue'
 import Backup from './views/Backup.vue'
@@ -29,3 +30,4 @@ const router = createRouter({
 })
 
 createApp(App).use(createPinia()).use(router).mount('#app')
+rememberVersion()

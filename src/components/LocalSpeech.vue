@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
+import VoiceDiagnostics from './VoiceDiagnostics.vue'
 import { japaneseVoices, missingVoiceHelp, playbackFailedHelp, utteranceLang, voiceLabel } from '../data/speech'
 
 const props = defineProps<{ text: string }>()
@@ -90,4 +91,5 @@ onScopeDispose(() => {
     <p v-if="count" class="muted">已播放 {{ count }} 次</p>
   </div>
   <p v-if="status" role="status">{{ status }}</p>
+  <VoiceDiagnostics />
 </template>

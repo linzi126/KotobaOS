@@ -251,3 +251,13 @@ th, td { border-bottom: 1px solid var(--line); padding: .35rem; }
 @media (max-width: 650px) {
   .capture textarea { height: 6.25rem; }
 }
+
+.app-update { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1rem; margin-block: 1rem 0; border-color: var(--accent); }
+.app-update > div { flex: 1 1 16rem; min-width: 0; }
+.app-update h2 { margin: 0 0 .25rem; font-size: 1.05rem; }
+.app-update p, .app-update ul { margin: 0; }
+.app-update ul { padding-inline-start: 1.2rem; margin-top: .35rem; }
+.voice-diagnostics { margin-block: .75rem; }
+.voice-diagnostics summary { cursor: pointer; color: var(--accent); font-weight: 700; }
+.voice-diagnostics ul { padding-inline-start: 1.2rem; overflow-wrap: anywhere; }
+.voice-diagnostics .voice-ja { font-weight: 700; }
