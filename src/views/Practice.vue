@@ -11,7 +11,10 @@ import type { KnowledgeItem } from '../data/model'
 
 const route = useRoute()
 const tag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '')
-const extraTag = computed(() => typeof route.query.extraTag === 'string' ? route.query.extraTag : '')
+const extraTags = computed(() => {
+  const incoming = route.query.extraTag
+  return (Array.isArray(incoming) ? incoming : [incoming]).filter((id): id is string => typeof id === 'string' && Boolean(id))
+})
 const mode = ref<PracticeMode>('zhRecall')
 const item = ref<KnowledgeItem>()
 const response = ref('')
@@ -26,7 +29,7 @@ let generation = 0
 async function load(reset = false) {
   const request = ++generation
   const selectedMode = mode.value
-  const selectedTags = [...new Set([tag.value, extraTag.value].filter(Boolean))]
+  const selectedTags = [...new Set([tag.value, ...extraTags.value].filter(Boolean))]
   if (reset) offset = 0
   examples.value = []
   item.value = undefined
@@ -82,7 +85,7 @@ async function submit() {
   }
 }
 
-watch([mode, tag, extraTag], () => load(true), { immediate: true })
+watch([mode, tag, extraTags], () => load(true), { immediate: true })
 </script>
 
 <template>

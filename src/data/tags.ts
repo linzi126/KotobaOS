@@ -63,6 +63,33 @@ export async function assignTag(itemId: string, tagId: string, meaningId: string
   })
 }
 
+export async function editSelectedKnowledge(itemIds: string[], changes: { tagId?: string; favorite?: boolean }, database = db) {
+  const ids = [...new Set(itemIds)]
+  if (!ids.length || (!changes.tagId && changes.favorite === undefined)) return 0
+  return database.transaction('rw', ['knowledge', 'tags', 'knowledgeTags'], async () => {
+    const items = await database.knowledge.bulkGet(ids)
+    if (items.some(item => !item)) throw new Error('部分知识点已不存在，未保存任何更改。')
+    if (changes.tagId) {
+      const tags = await listTags(database)
+      const tag = tags.find(row => row.id === changes.tagId)
+      if (!tag) throw new Error('标签已不存在，未保存任何更改。')
+      await ensureTag(tag, tags, database)
+      const links = database.table('knowledgeTags')
+      const existing = await links.where('[itemId+tagId]').anyOf(ids.map(id => [id, tag.id]))
+        .filter(link => link.meaningId === null).toArray()
+      const present = new Set(existing.map(link => link.itemId))
+      await links.bulkAdd(ids.filter(id => !present.has(id)).map(itemId => ({
+        id: crypto.randomUUID(), itemId, tagId: tag.id, meaningId: null, confirmed: true, confidence: null,
+      })))
+    }
+    const favorite = changes.favorite
+    if (favorite !== undefined) {
+      await database.knowledge.where('id').anyOf(ids).modify({ favorite })
+    }
+    return ids.length
+  })
+}
+
 export async function mergeCustomTag(sourceId: string, targetId: string, database = db) {
   return database.transaction('rw', ['tags', 'knowledgeTags'], async () => {
     const tags = await listTags(database)

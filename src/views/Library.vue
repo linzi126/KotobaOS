@@ -12,7 +12,7 @@ import AbilityDetails from '../components/AbilityDetails.vue'
 import RubyText from '../components/RubyText.vue'
 import RubyEditor from '../components/RubyEditor.vue'
 import { kinds, normalized, taxonomy } from '../data/organize'
-import { itemsWithTags, listTags, tagScope } from '../data/tags'
+import { editSelectedKnowledge, itemsWithTags, listTags, tagScope } from '../data/tags'
 import ItemTags from './ItemTags.vue'
 import UsageJournal from './UsageJournal.vue'
 import type { KnowledgeItem } from '../data/model'
@@ -26,6 +26,15 @@ const query = ref('')
 const type = ref('')
 const tag = ref('')
 const secondTag = ref('')
+const additionalTags = ref<string[]>([])
+const activeTagIds = computed(() => [...new Set([tag.value, secondTag.value, ...additionalTags.value].filter(Boolean))])
+const onlyFavorites = ref(false)
+const batchMode = ref(false)
+const marked = ref<string[]>([])
+const batchTag = ref('')
+const batchFavorite = ref('')
+const batchSaving = ref(false)
+const batchMessage = ref('')
 const sort = ref<'updatedAt' | 'createdAt' | 'expression'>('updatedAt')
 const stage = ref('')
 const page = ref(0)
@@ -37,6 +46,31 @@ const examples = ref<{ ja: string; zh: string }[]>([])
 const encounters = ref<{ id: string; source: string; context: string }[]>([])
 const failure = ref('')
 const pageSize = 30
+const visibleRows = computed(() => rows.value?.slice(0, pageSize) ?? [])
+const selectedRows = computed(() => visibleRows.value.filter(row => marked.value.includes(row.id)))
+function toggleBatch() {
+  batchMode.value = !batchMode.value
+  marked.value = []
+  batchMessage.value = ''
+}
+
+async function applyBatch() {
+  if (batchSaving.value || !selectedRows.value.length) return
+  batchSaving.value = true
+  batchMessage.value = ''
+  try {
+    const count = await editSelectedKnowledge(selectedRows.value.map(row => row.id), {
+      tagId: batchTag.value || undefined,
+      favorite: batchFavorite.value === '' ? undefined : batchFavorite.value === 'yes',
+    })
+    if (count) {
+      marked.value = []
+      batchMessage.value = '已更新 ' + count + ' 条知识。'
+    }
+  } catch (error) {
+    batchMessage.value = error instanceof Error ? error.message : '批量编辑失败。'
+  } finally { batchSaving.value = false }
+}
 const availableTags = ref(taxonomy)
 const tagSubscription = liveQuery(() => listTags()).subscribe({
   next: value => { availableTags.value = value },
@@ -57,6 +91,7 @@ const scenePath = computed(() => {
   return path
 })
 const onlyWeak = ref(false)
+watch([page, query, type, tag, secondTag, additionalTags, sort, stage, onlyWeak, onlyFavorites, linkedId], () => { marked.value = [] })
 const sceneCounts = ref<{ total: number; due: number; newItems: number; mastered: number; weak: Set<string> }>()
 
 function chooseScene(id: string) {
@@ -95,7 +130,8 @@ watchEffect(onCleanup => {
   const text = normalized(query.value)
   const activeType = type.value
   const activeStage = stage.value
-  const activeTags = [...new Set([tag.value, secondTag.value].filter(Boolean))]
+  const activeTags = activeTagIds.value
+  const favorites = onlyFavorites.value
   const scoped = routeProps.scene
   const available = availableTags.value
   const weakIds = scoped && onlyWeak.value ? sceneCounts.value?.weak || new Set<string>() : undefined
@@ -117,6 +153,7 @@ watchEffect(onCleanup => {
     const index = db.knowledge.orderBy(sortKey)
     const records = sortKey === 'expression' ? index : index.reverse()
     return records.filter(row => tagMatches.every(ids => ids.has(row.id))
+      && (!favorites || row.favorite)
       && (!weakIds || weakIds.has(row.id))
       && (!activeType || row.kind === activeType)
       && (!activeStage || row.stage === Number(activeStage))
@@ -199,7 +236,7 @@ async function csv() {
     <label v-if="onlyWeak || sceneCounts?.weak.size" class="check">
       <input v-model="onlyWeak" type="checkbox" @change="page = 0">只看有遗忘记录的知识
     </label>
-    <RouterLink v-if="tag" class="action-link" :to="{ path: '/practice', query: { tag, extraTag: secondTag || undefined } }">开始场景练习</RouterLink>
+    <RouterLink v-if="tag" class="action-link" :to="{ path: '/practice', query: { tag, extraTag: activeTagIds.filter(id => id !== tag) } }">开始场景练习</RouterLink>
   </section>
   <div v-if="linkedId" class="page-actions">
     <button class="secondary" type="button" @click="router.replace({ path: '/library' })">查看全部知识</button>
@@ -214,13 +251,48 @@ async function csv() {
       <label>学习阶段<select v-model="stage" @change="page = 0"><option value="">全部</option><option v-for="n in 6" :key="n" :value="String(n - 1)">L{{ n - 1 }}</option></select></label>
       <label>振假名<select aria-label="振假名" v-model="mode"><option value="full">全量</option><option value="smart">智能</option><option value="test">测试</option><option value="immersion">沉浸</option></select></label>
     </div>
-    <button class="secondary" type="button" @click="csv">导出知识 CSV</button>
+    <details class="workflow">
+      <summary>更多标签筛选</summary>
+      <label>添加筛选标签
+        <select :value="''" @change="additionalTags = [...new Set([...additionalTags, ($event.target as HTMLSelectElement).value])].filter(Boolean); page = 0">
+          <option value="">请选择</option>
+          <option v-for="label in availableTags.filter(label => !activeTagIds.includes(label.id))" :key="label.id" :value="label.id">{{ label.label }}</option>
+        </select>
+      </label>
+      <div v-if="additionalTags.length" class="page-actions" aria-label="附加标签">
+        <button v-for="id in additionalTags" :key="id" class="secondary" type="button"
+          @click="additionalTags = additionalTags.filter(value => value !== id); page = 0">移除 {{ availableTags.find(label => label.id === id)?.label || id }}</button>
+      </div>
+    </details>
+    <label class="check"><input v-model="onlyFavorites" type="checkbox" @change="page = 0">仅显示收藏</label>
+    <div class="page-actions">
+      <button class="secondary" type="button" @click="csv">导出知识 CSV</button>
+      <button class="secondary" type="button" :disabled="batchSaving" :aria-pressed="batchMode" @click="toggleBatch">{{ batchMode ? '结束批量编辑' : '批量编辑' }}</button>
+    </div>
+    <form v-if="batchMode" class="workflow" @submit.prevent="applyBatch">
+      <p>已选 {{ selectedRows.length }} 条 · 仅编辑当前页</p>
+      <button type="button" class="secondary" :disabled="batchSaving || !visibleRows.length"
+        @click="marked = selectedRows.length === visibleRows.length ? [] : visibleRows.map(row => row.id)">{{ selectedRows.length && selectedRows.length === visibleRows.length ? '取消全选' : '全选本页' }}</button>
+      <div class="form-grid">
+        <label>批量添加标签<select v-model="batchTag" :disabled="batchSaving">
+          <option value="">不添加</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option>
+        </select></label>
+        <label>批量收藏<select v-model="batchFavorite" :disabled="batchSaving">
+          <option value="">保持原样</option><option value="yes">设为收藏</option><option value="no">取消收藏</option>
+        </select></label>
+      </div>
+      <button type="submit" :disabled="batchSaving || !selectedRows.length || (!batchTag && !batchFavorite)">应用修改</button>
+    </form>
+    <p v-if="batchMessage" role="status">{{ batchMessage }}</p>
   </section>
   <p v-if="failure" role="alert">{{ failure }}</p>
   <p v-else-if="!rows">读取中…</p>
   <p v-else-if="!rows.length" class="panel inbox-row">没有匹配知识。<RouterLink to="/inbox">从收件箱整理</RouterLink></p>
   <template v-else>
-    <article v-for="row in rows.slice(0, pageSize)" :key="row.id" class="panel inbox-row">
+    <article v-for="row in visibleRows" :key="row.id" class="panel inbox-row">
+      <label v-if="batchMode && !linkedId" class="check">
+        <input v-model="marked" type="checkbox" :value="row.id" :disabled="batchSaving">选择 <span lang="ja">{{ row.expression }}</span>
+      </label>
       <h2 lang="ja">
         <ruby v-if="row.ruby.length && (mode === 'full' || (mode === 'smart' && row.stage < 3) || (mode === 'test' && revealed.has(row.id)))"><template v-for="(part, key) in row.ruby" :key="key">{{ part.text }}<rt>{{ part.reading }}</rt></template></ruby>
         <template v-else>{{ row.expression }}</template>

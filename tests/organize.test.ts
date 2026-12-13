@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { assignTag, itemsWithTags, listTags, mergeCustomTag, saveCustomTag, tagScope } from '../src/data/tags'
+import { assignTag, editSelectedKnowledge, itemsWithTags, listTags, mergeCustomTag, saveCustomTag, tagScope } from '../src/data/tags'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft, importRawFile, matchKnowledge, parseRawFile } from '../src/data/organize'
@@ -165,4 +165,19 @@ it('自动整理只带入单一词典候选，保留多读音、查词失败和�
   expect(stored?.rows[0].candidate).toMatchObject({ kana: 'がっこう', meanings: [{ en: 'school', dictionaryId: 'school' }] })
   expect(stored?.rows[1].candidate).toMatchObject({ kana: null, meanings: [] })
   expect(stored?.rows[2].candidate.meanings).toEqual([])
+})
+
+
+it('批量添加词条级标签和收藏，重复提交保留唯一关联，失效项使改动回滚', async () => {
+  const inboxId = await capture('学校\n運用', '', database)
+  const selected = ['学校', '運用'].map(expression => ({ candidate: draft(expression, inboxId, '') }))
+  const ids = await confirmCandidates(inboxId, selected, 'manual', database)
+  await expect(editSelectedKnowledge([...ids, 'missing'], { tagId: 'domain:it', favorite: true }, database)).rejects.toThrow('不存在')
+  expect(await itemsWithTags(['domain:it'], database)).toEqual(new Set())
+  expect((await database.knowledge.get(ids[0]))?.favorite).toBe(false)
+  await expect(editSelectedKnowledge([...ids, ids[0]], { tagId: 'domain:it', favorite: true }, database)).resolves.toBe(2)
+  await editSelectedKnowledge(ids, { tagId: 'domain:it' }, database)
+  expect(await database.table('knowledgeTags').where('tagId').equals('domain:it').count()).toBe(2)
+  await editSelectedKnowledge([ids[1]], { favorite: false }, database)
+  expect((await database.knowledge.bulkGet(ids)).map(item => item?.favorite)).toEqual([true, false])
 })
