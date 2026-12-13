@@ -7,6 +7,7 @@ import { Rating, type Grade } from 'ts-fsrs'
 import { db } from '../data/db'
 import { commitReview, enrollExisting, getPlan, nextCard, readStudyDraft, readStudyRound, resetStudyRound, resumeStudyCard, saveStudyDraft } from '../data/study'
 import { compareDictation, gradeDictation } from '../data/dictation'
+import { japaneseVoices, missingVoiceHelp, playbackFailedHelp, utteranceLang, voiceLabel } from '../data/speech'
 import type { StudyMode } from '../data/study-card'
 
 const router = useRouter()
@@ -43,7 +44,7 @@ const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechS
 const hintText = computed(() => hints.value && task.value ? '开头：' + [...(task.value.item.kana || task.value.item.expression)][0] : '')
 
 function loadVoices() {
-  voices.value = synthesis?.getVoices().filter(voice => voice.localService && /^ja(?:-|$)/i.test(voice.lang)) || []
+  voices.value = synthesis ? japaneseVoices(synthesis.getVoices()) : []
   if (!voices.value.some(voice => voice.name === voiceName.value)) voiceName.value = voices.value[0]?.name || ''
 }
 
@@ -101,12 +102,9 @@ function speak() {
     audioMessage.value = '当前浏览器不支持语音合成。'
     return
   }
+  loadVoices()
   const voice = voices.value.find(entry => entry.name === voiceName.value)
-  if (!voice) {
-    audioMessage.value = '没有可用的本地日语语音，请在设备系统中安装日语语音包。'
-    return
-  }
-  audioMessage.value = ''
+  audioMessage.value = voice ? '' : missingVoiceHelp
   const id = playbackId
   const text = task.value.item.expression
   playing.value = true
@@ -115,12 +113,12 @@ function speak() {
     function fail() {
       if (id !== playbackId) return
       playing.value = false
-      audioMessage.value = '日语朗读失败，请检查语音包。'
+      audioMessage.value = playbackFailedHelp
     }
     try {
       const utterance = new SpeechSynthesisUtterance(text)
-      utterance.voice = voice ?? null
-      utterance.lang = voice?.lang || 'ja-JP'
+      if (voice) utterance.voice = voice
+      utterance.lang = utteranceLang(voice)
       utterance.rate = speed.value
       utterance.onstart = () => { if (id === playbackId) plays.value++ }
       utterance.onend = () => {
@@ -221,7 +219,7 @@ onUnmounted(() => {
     <template v-if="mode === 'dictation'">
       <h2>听写</h2>
       <div class="form-grid">
-        <label>日语语音<select v-model="voiceName" :disabled="!voices.length"><option v-if="!voices.length" value="">未检测到本地日语语音</option><option v-for="voice in voices" :key="voice.voiceURI" :value="voice.name">{{ voice.name }}</option></select></label>
+        <label>日语语音<select v-model="voiceName" :disabled="!voices.length"><option v-if="!voices.length" value="">系统默认日语（未检测到日语语音）</option><option v-for="voice in voices" :key="voice.voiceURI" :value="voice.name">{{ voiceLabel(voice) }}</option></select></label>
         <label>语速（倍）<input v-model.number="speed" type="range" min="0.5" max="1.5" step="0.05">{{ speed }}</label>
       </div>
       <label v-if="!revealed" class="check"><input v-model="loop" type="checkbox"> 循环播放</label>
