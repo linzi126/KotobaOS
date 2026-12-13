@@ -37,6 +37,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: 'index.html',
+        importScripts: ['sw-legacy.js'],
         globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json'],
         globIgnores: ['morphology/**'],
         navigateFallbackDenylist: [/\/morphology\//],
