@@ -9,6 +9,10 @@ import './style.css'
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.path !== from.path) return { top: 0 }
+  },
   routes: [
     { path: '/', component: Home },
     { path: '/inbox', component: () => import('./views/Inbox.vue') },

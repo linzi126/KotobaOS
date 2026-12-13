@@ -11,6 +11,9 @@ const paths = {
   arrow: 'M4 12h15m-6-6 6 6-6 6',
   left: 'm15 5-7 7 7 7',
   right: 'm9 5 7 7-7 7',
+  more: 'M4 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0zm7 0a1 1 0 1 0 2 0 1 1 0 0 0-2 0zm7 0a1 1 0 1 0 2 0 1 1 0 0 0-2 0z',
+  close: 'm6 6 12 12M18 6 6 18',
+  retry: 'M3 12a9 9 0 1 1 2.6 6.4M3 12V5m0 7h7',
   plus: 'M12 5v14M5 12h14',
 } as const
 
