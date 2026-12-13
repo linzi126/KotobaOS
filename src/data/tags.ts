@@ -94,3 +94,26 @@ export async function mergeCustomTag(sourceId: string, targetId: string, databas
     await table.delete(source.id)
   })
 }
+
+export function tagScope(id: string, tags: Tag[]) {
+  const root = tags.find(tag => tag.id === id)
+  const scope = new Set([id])
+  if (!root) return [...scope]
+  const children = new Map<string, string[]>()
+  for (const tag of tags) {
+    if (!tag.parentId || tag.dimension !== root.dimension) continue
+    const siblings = children.get(tag.parentId) || []
+    siblings.push(tag.id)
+    children.set(tag.parentId, siblings)
+  }
+  for (const parent of scope) {
+    for (const child of children.get(parent) || []) scope.add(child)
+  }
+  return [...scope]
+}
+
+export async function itemsWithTags(ids: string[], database = db) {
+  const matches = new Set<string>()
+  await database.table('knowledgeTags').where('tagId').anyOf(ids).each(link => { matches.add(link.itemId) })
+  return matches
+}

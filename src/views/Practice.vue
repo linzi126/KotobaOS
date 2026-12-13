@@ -2,11 +2,13 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
+import { itemsWithTags, listTags, tagScope } from '../data/tags'
 import { makePractice, practiceExamples, practiceModes, recordPractice, usesPracticeExamples, type PracticeMode } from '../data/practice'
 import type { KnowledgeItem } from '../data/model'
 
 const route = useRoute()
 const tag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '')
+const extraTag = computed(() => typeof route.query.extraTag === 'string' ? route.query.extraTag : '')
 const mode = ref<PracticeMode>('zhRecall')
 const item = ref<KnowledgeItem>()
 const response = ref('')
@@ -53,7 +55,7 @@ let generation = 0
 async function load(reset = false) {
   const request = ++generation
   const selectedMode = mode.value
-  const selectedTag = tag.value
+  const selectedTags = [...new Set([tag.value, extraTag.value].filter(Boolean))]
   if (reset) offset = 0
   stopAudio()
   audioError.value = ''
@@ -64,11 +66,12 @@ async function load(reset = false) {
   error.value = ''
   busy.value = true
   try {
-    const selected = await db.transaction('r', ['knowledge', 'knowledgeTags', 'examples'], async () => {
-      const tags = selectedTag ? new Set((await db.table('knowledgeTags').where('tagId').equals(selectedTag).toArray()).map(row => row.itemId)) : undefined
+    const selected = await db.transaction('r', ['knowledge', 'knowledgeTags', 'tags', 'examples'], async () => {
+      const taxonomy = selectedTags.length ? await listTags() : []
+      const tagMatches = await Promise.all(selectedTags.map(id => itemsWithTags(tagScope(id, taxonomy))))
       const wantsExamples = usesPracticeExamples(selectedMode)
       const candidates = db.knowledge.orderBy('updatedAt').reverse()
-        .filter(row => (!tags || tags.has(row.id))
+        .filter(row => tagMatches.every(ids => ids.has(row.id))
           && (wantsExamples || Boolean(makePractice(row, selectedMode))))
       if (!wantsExamples) {
         const row = await candidates.offset(offset).first()
@@ -110,7 +113,7 @@ async function submit() {
   }
 }
 
-watch([mode, tag], () => load(true), { immediate: true })
+watch([mode, tag, extraTag], () => load(true), { immediate: true })
 </script>
 
 <template>

@@ -4,7 +4,7 @@ import { liveQuery } from 'dexie'
 import Papa from 'papaparse'
 import { db } from '../data/db'
 import { kinds, normalized, taxonomy } from '../data/organize'
-import { listTags } from '../data/tags'
+import { itemsWithTags, listTags, tagScope } from '../data/tags'
 import ItemTags from './ItemTags.vue'
 import UsageJournal from './UsageJournal.vue'
 import type { KnowledgeItem } from '../data/model'
@@ -33,13 +33,33 @@ const tagSubscription = liveQuery(() => listTags()).subscribe({
 })
 onScopeDispose(() => tagSubscription.unsubscribe())
 const scenes = computed(() => availableTags.value.filter(label => label.dimension === 'scene'))
-const sceneCounts = ref<{ total: number; due: number; newItems: number; mastered: number; weak: number }>()
+const roots = computed(() => scenes.value.filter(scene => !scenes.value.some(parent => parent.id === scene.parentId)))
+const selectedScene = computed(() => scenes.value.find(scene => scene.id === tag.value))
+const sceneChildren = computed(() => scenes.value.filter(scene => scene.parentId === selectedScene.value?.id))
+const scenePath = computed(() => {
+  const path = []
+  const seen = new Set<string>()
+  for (let node = selectedScene.value; node && !seen.has(node.id); node = scenes.value.find(scene => scene.id === node?.parentId)) {
+    path.unshift(node)
+    seen.add(node.id)
+  }
+  return path
+})
+const onlyWeak = ref(false)
+const sceneCounts = ref<{ total: number; due: number; newItems: number; mastered: number; weak: Set<string> }>()
+
+function chooseScene(id: string) {
+  tag.value = id
+  onlyWeak.value = false
+  page.value = 0
+}
 watchEffect(onCleanup => {
   const id = tag.value
+  const scope = tagScope(id, availableTags.value)
   sceneCounts.value = undefined
   if (!routeProps.scene || !id) return
   const subscription = liveQuery(async () => {
-    const ids = [...new Set((await db.table('knowledgeTags').where('tagId').equals(id).toArray()).map(row => row.itemId))]
+    const ids = [...await itemsWithTags(scope)]
     const rows = (await db.knowledge.bulkGet(ids)).filter(row => row !== undefined)
     const today = new Date().toISOString()
     const due = new Set<string>()
@@ -52,7 +72,7 @@ watchEffect(onCleanup => {
       }
       if (Number(card.state.lapses) > 0) weak.add(card.itemId)
     })
-    return { total: rows.length, due: due.size, newItems: rows.filter(row => !reviewed.has(row.id)).length, mastered: rows.filter(row => row.stage >= 4).length, weak: weak.size }
+    return { total: rows.length, due: due.size, newItems: rows.filter(row => !reviewed.has(row.id)).length, mastered: rows.filter(row => row.stage >= 4).length, weak }
   }).subscribe({
     next: value => { sceneCounts.value = value },
     error: () => { failure.value = '场景统计读取失败。' },
@@ -65,12 +85,13 @@ watchEffect(onCleanup => {
   const activeType = type.value
   const activeStage = stage.value
   const activeTags = [...new Set([tag.value, secondTag.value].filter(Boolean))]
+  const scoped = routeProps.scene
+  const available = availableTags.value
+  const weakIds = scoped && onlyWeak.value ? sceneCounts.value?.weak || new Set<string>() : undefined
   const sortKey = sort.value
   const offset = page.value * pageSize
   const subscription = liveQuery(async () => {
-    const tagMatches = await Promise.all(activeTags.map(async id =>
-      new Set<string>((await db.table('knowledgeTags').where('tagId').equals(id).toArray()).map(value => value.itemId)),
-    ))
+    const tagMatches = await Promise.all(activeTags.map(id => itemsWithTags(scoped ? tagScope(id, available) : [id])))
     const matchingMeanings = new Set<string>()
     if (text) {
       await db.table('meanings').each(row => {
@@ -80,6 +101,7 @@ watchEffect(onCleanup => {
     const index = db.knowledge.orderBy(sortKey)
     const records = sortKey === 'expression' ? index : index.reverse()
     return records.filter(row => tagMatches.every(ids => ids.has(row.id))
+      && (!weakIds || weakIds.has(row.id))
       && (!activeType || row.kind === activeType)
       && (!activeStage || row.stage === Number(activeStage))
       && (!text || matchingMeanings.has(row.id) || [row.expression, row.kana, row.zh, row.ja, row.en || '', row.original].some(value => normalized(value).includes(text))))
@@ -124,24 +146,32 @@ async function csv() {
   <div class="page-heading"><h1>{{ routeProps.scene ? '场景学习' : '知识库' }}</h1></div>
   <section v-if="routeProps.scene" class="panel workflow">
     <h2>选择学习场景</h2>
-    <div class="scene-picker">
-      <button v-for="scene in scenes" :key="scene.id" type="button" class="secondary"
-        :aria-pressed="tag === scene.id" @click="tag = tag === scene.id ? '' : scene.id; page = 0">{{ scene.label }}</button>
+    <div v-if="scenePath.length" class="scene-picker" aria-label="当前场景路径">
+      <button type="button" class="secondary" @click="chooseScene('')">全部场景</button>
+      <button v-for="scene in scenePath" :key="scene.id" type="button" class="secondary"
+        :aria-pressed="tag === scene.id" @click="chooseScene(scene.id)">{{ scene.label }}</button>
+    </div>
+    <div class="scene-picker" aria-label="可选场景">
+      <button v-for="scene in selectedScene ? sceneChildren : roots" :key="scene.id" type="button" class="secondary"
+        @click="chooseScene(scene.id)">{{ scene.label }}</button>
     </div>
     <dl v-if="sceneCounts" class="scene-stats">
       <div><dt>知识点</dt><dd>{{ sceneCounts.total }}</dd></div>
       <div><dt>待学习</dt><dd>{{ sceneCounts.newItems }}</dd></div>
       <div><dt>待复习</dt><dd>{{ sceneCounts.due }}</dd></div>
       <div><dt>L4 及以上</dt><dd>{{ sceneCounts.mastered }}</dd></div>
-      <div><dt>有遗忘记录</dt><dd>{{ sceneCounts.weak }}</dd></div>
+      <div><dt>有遗忘记录</dt><dd>{{ sceneCounts.weak.size }}</dd></div>
     </dl>
-    <RouterLink v-if="tag" class="action-link" :to="{ path: '/practice', query: { tag } }">开始场景练习</RouterLink>
+    <label v-if="onlyWeak || sceneCounts?.weak.size" class="check">
+      <input v-model="onlyWeak" type="checkbox" @change="page = 0">只看有遗忘记录的知识
+    </label>
+    <RouterLink v-if="tag" class="action-link" :to="{ path: '/practice', query: { tag, extraTag: secondTag || undefined } }">开始场景练习</RouterLink>
   </section>
   <section class="panel workflow">
     <div class="form-grid">
       <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义" @input="page = 0"></label>
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>标签<select aria-label="标签" v-model="tag" @change="page = 0"><option value="">全部</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
+      <label>标签<select aria-label="标签" v-model="tag" @change="chooseScene(tag)"><option value="">全部</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
       <label>同时包含标签<select aria-label="同时包含标签" v-model="secondTag" @change="page = 0"><option value="">不限</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
       <label>排序<select aria-label="排序" v-model="sort" @change="page = 0"><option value="updatedAt">最近更新</option><option value="createdAt">最近收录</option><option value="expression">日语表达</option></select></label>
       <label>学习阶段<select v-model="stage" @change="page = 0"><option value="">全部</option><option v-for="n in 6" :key="n" :value="String(n - 1)">L{{ n - 1 }}</option></select></label>
