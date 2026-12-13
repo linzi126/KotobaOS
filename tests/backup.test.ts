@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
+import { libraryTextMatches } from '../src/data/library-search'
 import { exportBackup, parseBackup, restoreBackup } from '../src/data/backup'
 
 let source: KotobaDB
@@ -41,10 +42,18 @@ describe('本地数据与备份', () => {
     await source.table('reviews').add({
       id: 'review', itemId: 'item', cardId: 'card', createdAt: now, rating: 3, snapshot: { reps: 1 },
     })
+    await source.table('meanings').add({ id: 'meaning', itemId: 'item', ja: '構造を考える', zh: '规划结构', qualifier: '' })
     const backup = await exportBackup(source)
-    expect(await restoreBackup(backup, target)).toEqual({ added: 5, identical: 0 })
+    expect(backup.tables.knowledge[0]).not.toHaveProperty('searchGrams')
+    expect(backup.tables.meanings[0]).not.toHaveProperty('searchGrams')
+    expect(await restoreBackup(backup, target)).toEqual({ added: 6, identical: 0 })
     expect((await exportBackup(target)).tables).toEqual(backup.tables)
-    expect(await restoreBackup(backup, target)).toEqual({ added: 0, identical: 5 })
+    expect((await libraryTextMatches('ぷらんをたてる', target)).wordIds).toEqual(new Set())
+    expect((await libraryTextMatches('规划结构', target)).meaningIds).toEqual(new Set(['item']))
+    await target.knowledge.update('item', { kana: 'ぷらんをたてる' })
+    expect((await libraryTextMatches('ぷらんをたてる', target)).wordIds).toEqual(new Set(['item']))
+    await target.knowledge.update('item', { kana: 'せっけい' })
+    expect(await restoreBackup(backup, target)).toEqual({ added: 0, identical: 6 })
   })
 
   it('拒绝未知版本、重复 ID、无效关联和空白收录', async () => {
@@ -87,6 +96,21 @@ describe('本地数据与备份', () => {
     await old.table('mistakes').add(row)
     old.close()
     expect(await source.table('mistakes').where('[category+createdAt]').equals(['听写错误', createdAt]).first()).toEqual(row)
+  })
+
+
+  it('v4 升级为全文索引后匹配旧短语、多义项和长原文末尾', async () => {
+    const old = new Dexie('test-source')
+    old.version(4).stores({ knowledge: 'id,expression,kana,kind,stage,updatedAt,createdAt', meanings: 'id,itemId' })
+    await old.table('knowledge').add({ id: 'old-word', expression: '約束を守る', kana: 'やくそくをまもる',
+      original: '長い例文'.repeat(400) + '末尾にも記録がある', notes: 'ＡＢＣを確認' })
+    await old.table('meanings').add({ id: 'old-meaning', itemId: 'old-word', zh: '兑现承诺' })
+    old.close()
+    expect((await libraryTextMatches('やくそく', source)).wordIds).toEqual(new Set(['old-word']))
+    expect((await libraryTextMatches('兑现承诺', source)).meaningIds).toEqual(new Set(['old-word']))
+    expect((await libraryTextMatches('末尾にも記録', source)).wordIds).toEqual(new Set(['old-word']))
+    expect((await libraryTextMatches('abc', source)).wordIds).toEqual(new Set(['old-word']))
+    expect((await source.knowledge.get('old-word'))?.original.endsWith('記録がある')).toBe(true)
   })
 
 })

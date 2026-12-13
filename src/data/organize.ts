@@ -1,5 +1,7 @@
 import Papa from 'papaparse'
 import { db } from './db'
+import { normalized } from './search-keys'
+export { normalized } from './search-keys'
 import { createStudyCards } from './study-card'
 import { preparationId } from './inbox-draft'
 import { suggestTags, taxonomy, type Tag } from './taxonomy'
@@ -22,10 +24,6 @@ export type Candidate = {
 const grammar = /^[～〜~]|(?:にほかならない|ざるを得ない|と相まって|にかかわらず|を余儀なくされる)$/u
 const honorific = /^(?:お世話になっております|恐れ入ります|かしこまりました|承知いたしました|申し上げ)/u
 const kanaPattern = /^[\p{Script=Hiragana}\p{Script=Katakana}ー・\s]+$/u
-
-export function normalized(value: string) {
-  return value.normalize('NFKC').trim().toLowerCase().replace(/[ァ-ヶ]/g, letter => String.fromCharCode(letter.charCodeAt(0) - 96))
-}
 
 export function draft(raw: string, inboxId: string, source: string): Candidate {
   const expression = raw.trim().normalize('NFC')

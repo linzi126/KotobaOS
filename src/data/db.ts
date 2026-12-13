@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import { knowledgeSearchFields, meaningSearchFields, searchGrams } from './search-keys'
 import type { Inbox, KnowledgeItem } from './model'
 
 const initial = {
@@ -35,6 +36,24 @@ export class KotobaDB extends Dexie {
       knowledge: initial.knowledge + ',createdAt',
     })
     this.version(4).stores({ mistakes: initial.mistakes + ',category,[category+createdAt]' })
+    this.version(5).stores({
+      knowledge: initial.knowledge + ',createdAt,encounters,*searchGrams',
+      meanings: initial.meanings + ',*searchGrams',
+    }).upgrade(async transaction => {
+      for (const [name, fields] of [['knowledge', knowledgeSearchFields], ['meanings', meaningSearchFields]] as const) {
+        await transaction.table(name).toCollection().modify(row => { row.searchGrams = searchGrams(row, fields) })
+      }
+    })
+    for (const [name, fields] of [['knowledge', knowledgeSearchFields], ['meanings', meaningSearchFields]] as const) {
+      // Rebuild the derived index for regular saves, edits and backup restoration.
+      const table = this.table(name)
+      table.hook('creating', (_id, row) => { row.searchGrams = searchGrams(row, fields) })
+      table.hook('updating', (changes, _id, row) => {
+        if (fields.some(field => Object.hasOwn(changes, field))) {
+          return { searchGrams: searchGrams({ ...row, ...changes }, fields) }
+        }
+      })
+    }
   }
 }
 
