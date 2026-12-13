@@ -1,9 +1,19 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
+import { execSync } from 'node:child_process'
+
+function buildVersion() {
+  const sha = process.env.GITHUB_SHA?.slice(0, 7) || (() => {
+    try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() }
+    catch { return 'dev' }
+  })()
+  return sha + '-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
+}
 
 export default defineConfig({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(buildVersion()) },
   plugins: [
     vue(),
     VitePWA({
