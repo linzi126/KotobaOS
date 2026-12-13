@@ -146,6 +146,33 @@ export async function saveStudyDraft(draft: StudyDraft, database = db, mode?: St
   })
 }
 
+// Call inside the transaction that validates the card and persists the attempt.
+async function scheduleReview(card: StudyCard, rating: Grade, retention: number, database: typeof db, now: Date) {
+  const before = savedCard.parse(card.state)
+  const next = fsrs({ request_retention: retention }).next(before, now, rating).card
+  const createdAt = now.toISOString()
+  const due = next.due.toISOString()
+  const state = serializeCard(next)
+  await database.table<StudyCard>('cards').put({ ...card, due, updatedAt: createdAt, state, schedulerVersion: FSRSVersion })
+  await database.table('reviews').add({
+    id: crypto.randomUUID(), itemId: card.itemId, cardId: card.id, rating, createdAt,
+    snapshot: { ...state, previousReps: before.reps },
+  })
+  return { due, createdAt }
+}
+
+export async function schedulePracticeRecall(itemId: string, correct: boolean, database: typeof db, now: Date) {
+  const card = await database.table<StudyCard>('cards').where('[itemId+mode]').equals([itemId, 'recall']).first()
+  if (!card || card.due > now.toISOString()) return
+  const since = new Date(now.getTime() - 10 * 60_000).toISOString()
+  const sibling = await database.table('reviews').where('itemId').equals(itemId)
+    .filter(log => log.cardId !== card.id && log.createdAt > since).first()
+  if (sibling) return
+  const value = (await database.table('settings').get('study-preferences'))?.value?.retention
+  const retention = Number.isInteger(value) && value >= 70 && value <= 97 ? value / 100 : .9
+  return (await scheduleReview(card, correct ? Rating.Good : Rating.Again, retention, database, now)).due
+}
+
 export async function commitReview(card: StudyCard, input: {
   rating: Grade; response: string; hints: number; retention: number; minutes?: number
 }, database = db, now = new Date()) {
@@ -159,17 +186,9 @@ export async function commitReview(card: StudyCard, input: {
     if (!item || !current || current.updatedAt !== card.updatedAt || current.state.reps !== card.state.reps || current.due > now.toISOString()) {
       throw new Error('卡片已更新或尚未到期，请重新加载队列。')
     }
-    const before = savedCard.parse(current.state)
     const correct = current.mode === 'dictation' ? gradeDictation(input.response, item.expression, item.kana) : null
     const rating = correct === false ? Rating.Again : input.rating
-    const next = fsrs({ request_retention: input.retention }).next(before, now, rating).card
-    const createdAt = now.toISOString()
-    const state = serializeCard(next)
-    await cards.put({ ...current, due: next.due.toISOString(), updatedAt: createdAt, state, schedulerVersion: FSRSVersion })
-    await database.table('reviews').add({
-      id: crypto.randomUUID(), itemId: item.id, cardId: card.id, rating, createdAt,
-      snapshot: { ...state, previousReps: before.reps },
-    })
+    const { due, createdAt } = await scheduleReview(current, rating, input.retention, database, now)
     const exerciseId = crypto.randomUUID()
     const attemptId = crypto.randomUUID()
     const gloss = item.zh || item.ja || item.en
@@ -197,6 +216,6 @@ export async function commitReview(card: StudyCard, input: {
       completed = 1 + await readStudyRound(mode, input.minutes, database)
       await saveRoundState(mode, roundSchema.parse({ minutes: input.minutes, completed }), now, database)
     }
-    return { rating, correct, due: next.due.toISOString(), completed }
+    return { rating, correct, due, completed }
   })
 }

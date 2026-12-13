@@ -9,7 +9,7 @@ export const kinds: Record<KnowledgeItem['kind'], string> = {
   collocation: '固定搭配', honorific: '敬语', expression: '自然表达', context: '完整语境',
 }
 
-type Tag = { id: string; dimension: string; label: string; parentId: string | null; aliases: string[] }
+export type Tag = { id: string; dimension: string; label: string; parentId: string | null; aliases: string[] }
 
 export const taxonomy: Tag[] = [
   { id: 'scene:daily', dimension: 'scene', label: '日常生活', parentId: null, aliases: [] },

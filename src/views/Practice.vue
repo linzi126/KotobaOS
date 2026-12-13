@@ -130,6 +130,7 @@ watch([mode, tag], () => load(true), { immediate: true })
       <div v-if="result" class="notice" role="status">
         <p v-if="result.correct === null">作答已保存，可参考下方内容自评。</p>
         <p v-else>{{ result.correct ? '回答正确' : '已记录到错题' }} · 参考答案 {{ result.answers.join(' / ') }}</p>
+        <p v-if="result.nextReview" class="muted">下次复习 {{ new Date(result.nextReview).toLocaleString() }}</p>
         <p v-if="result.reference" class="raw-text">{{ result.reference }}</p>
         <ul v-if="result.differences?.some(change => change.kind !== 'same')" aria-label="逐字差异">
           <li v-for="(change, index) in result.differences.filter(part => part.kind !== 'same')" :key="index">

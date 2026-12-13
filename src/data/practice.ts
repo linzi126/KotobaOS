@@ -1,6 +1,7 @@
 import { gradeDictation, compareDictation } from './dictation'
 import { db } from './db'
 import { normalized } from './organize'
+import { schedulePracticeRecall } from './study'
 import type { KnowledgeItem } from './model'
 
 export const practiceModes = {
@@ -81,13 +82,14 @@ export function usesPracticeExamples(mode: PracticeMode) {
 }
 
 export async function recordPractice(itemId: string, mode: PracticeMode, response: string, database = db) {
-  return database.transaction('rw', ['knowledge', 'examples', 'exercises', 'attempts', 'mistakes'], async () => {
+  return database.transaction('rw', ['knowledge', 'examples', 'exercises', 'attempts', 'mistakes', 'cards', 'reviews', 'settings'], async () => {
     const item = await database.knowledge.get(itemId)
     const question = item && makePractice(item, mode, usesPracticeExamples(mode) ? await practiceExamples(itemId, database) : [])
     if (!item || !question || !response.trim()) throw new Error('题目已更新或答案为空。')
     const id = crypto.randomUUID()
     const attemptId = crypto.randomUUID()
-    const createdAt = new Date().toISOString()
+    const now = new Date()
+    const createdAt = now.toISOString()
     const correct = question.answers.length ? question.answers.some(answer => question.audio
       ? gradeDictation(response, answer, '')
       : normalized(answer) === normalized(response)) : null
@@ -98,6 +100,9 @@ export async function recordPractice(itemId: string, mode: PracticeMode, respons
       const category = mode === 'kana' ? '假名错误' : mode === 'spelling' ? '汉字错误' : mode === 'grammarCloze' ? '语法填空错误' : question.audio ? '听写错误' : '主动回忆失败'
       await database.table('mistakes').add({ id: crypto.randomUUID(), itemId, attemptId, category, reason: '', retestIds: [], createdAt })
     }
-    return { ...question, correct, differences }
+    const nextReview = correct !== null && ['zhRecall', 'jaRecall', 'cloze', 'grammarCloze'].includes(mode)
+      ? await schedulePracticeRecall(itemId, correct, database, now)
+      : undefined
+    return { ...question, correct, differences, nextReview }
   })
 }

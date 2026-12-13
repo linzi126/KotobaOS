@@ -113,4 +113,17 @@ describe('专项练习', () => {
     expect(await db.table('mistakes').count()).toBe(1)
   })
 
+  it('专项回忆只更新到期的同类卡，重复答题仍保存作答', async () => {
+    const itemId = await add('納期', 'のうき', '交期')
+    const first = await recordPractice(itemId, 'zhRecall', '納期', db)
+    expect(first.nextReview).toBeTruthy()
+    expect((await recordPractice(itemId, 'zhRecall', '予定', db)).nextReview).toBeUndefined()
+    expect(await db.table('reviews').count()).toBe(1)
+    expect(await db.table('attempts').count()).toBe(2)
+    const card = await db.table('cards').where('[itemId+mode]').equals([itemId, 'recall']).first()
+    expect(card?.due).toBe(first.nextReview)
+    await recordPractice(itemId, 'zhMeaning', '交期', db)
+    expect(await db.table('reviews').count()).toBe(1)
+  })
+
 })

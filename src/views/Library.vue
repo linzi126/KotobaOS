@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
+import { computed, onScopeDispose, ref, watchEffect } from 'vue'
 import { liveQuery } from 'dexie'
 import Papa from 'papaparse'
 import { db } from '../data/db'
 import { kinds, normalized, taxonomy } from '../data/organize'
+import { listTags } from '../data/tags'
+import ItemTags from './ItemTags.vue'
 import UsageJournal from './UsageJournal.vue'
 import type { KnowledgeItem } from '../data/model'
 
@@ -19,12 +21,18 @@ const mode = ref('smart')
 const revealed = ref(new Set<string>())
 const rows = ref<KnowledgeItem[]>()
 const active = ref<KnowledgeItem>()
-const meanings = ref<{ zh: string; ja: string; qualifier: string; en?: string; dictionaryId?: string }[]>([])
+const meanings = ref<{ id: string; zh: string; ja: string; qualifier: string; en?: string; dictionaryId?: string }[]>([])
 const examples = ref<{ ja: string; zh: string }[]>([])
 const encounters = ref<{ id: string; source: string; context: string }[]>([])
 const failure = ref('')
 const pageSize = 30
-const scenes = taxonomy.filter(label => label.dimension === 'scene')
+const availableTags = ref(taxonomy)
+const tagSubscription = liveQuery(() => listTags()).subscribe({
+  next: value => { availableTags.value = value },
+  error: () => { failure.value = '标签读取失败。' },
+})
+onScopeDispose(() => tagSubscription.unsubscribe())
+const scenes = computed(() => availableTags.value.filter(label => label.dimension === 'scene'))
 const sceneCounts = ref<{ total: number; due: number; newItems: number; mastered: number; weak: number }>()
 watchEffect(onCleanup => {
   const id = tag.value
@@ -133,8 +141,8 @@ async function csv() {
     <div class="form-grid">
       <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义" @input="page = 0"></label>
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>标签<select aria-label="标签" v-model="tag" @change="page = 0"><option value="">全部</option><option v-for="label in taxonomy" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
-      <label>同时包含标签<select aria-label="同时包含标签" v-model="secondTag" @change="page = 0"><option value="">不限</option><option v-for="label in taxonomy" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
+      <label>标签<select aria-label="标签" v-model="tag" @change="page = 0"><option value="">全部</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
+      <label>同时包含标签<select aria-label="同时包含标签" v-model="secondTag" @change="page = 0"><option value="">不限</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
       <label>排序<select aria-label="排序" v-model="sort" @change="page = 0"><option value="updatedAt">最近更新</option><option value="createdAt">最近收录</option><option value="expression">日语表达</option></select></label>
       <label>学习阶段<select v-model="stage" @change="page = 0"><option value="">全部</option><option v-for="n in 6" :key="n" :value="String(n - 1)">L{{ n - 1 }}</option></select></label>
       <label>振假名<select aria-label="振假名" v-model="mode"><option value="full">全量</option><option value="smart">智能</option><option value="test">测试</option><option value="immersion">沉浸</option></select></label>
@@ -160,6 +168,7 @@ async function csv() {
         </p>
         <p v-for="(example, index) in examples" :key="index"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</p>
         <p v-if="active.collocations.length" lang="ja">{{ active.collocations.join('、') }}</p>
+        <ItemTags :key="active.id" :item-id="active.id" :meanings="meanings" />
         <UsageJournal :key="active.id" :item-id="active.id" />
         <h3>遇见记录</h3>
         <div v-for="record in encounters" :key="record.id"><p class="raw-text" lang="ja">{{ record.context }}</p><p class="muted">{{ record.source }}</p></div>

@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { assignTag, mergeCustomTag, saveCustomTag } from '../src/data/tags'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft, importRawFile, parseRawFile } from '../src/data/organize'
@@ -76,4 +77,21 @@ describe('原文整理与入库', () => {
     expect(() => parseCandidates(JSON.stringify(value), 'other')).toThrow('关联')
     expect(() => parseCandidates(JSON.stringify({ ...value, extra: true }), 'a')).toThrow('无效')
   })
+})
+
+
+it('自定义分层标签支持词义关联与事务合并', async () => {
+  const inboxId = await capture('お通し', '工作', database)
+  const [itemId] = await confirmCandidates(inboxId, [{ candidate: { ...draft('お通し', inboxId, '工作'), meanings: [{ zh: '餐前小菜', ja: '', qualifier: '' }] } }], 'manual', database)
+  const meaning = await database.table('meanings').where('itemId').equals(itemId).first()
+  const source = await saveCustomTag({ label: '餐前小菜', dimension: 'scene', parentId: 'scene:restaurant' }, database)
+  const child = await saveCustomTag({ label: '季节小菜', dimension: 'scene', parentId: source }, database)
+  await expect(saveCustomTag({ id: source, label: '餐前小菜', dimension: 'scene', parentId: child }, database)).rejects.toThrow('循环')
+  await assignTag(itemId, source, meaning.id, true, database)
+  await expect(mergeCustomTag(source, child, database)).rejects.toThrow('下级')
+  await mergeCustomTag(source, 'scene:restaurant', database)
+  expect(await database.table('tags').get(source)).toBeUndefined()
+  expect(await database.table('tags').get(child)).toMatchObject({ parentId: 'scene:restaurant' })
+  expect(await database.table('tags').get('scene:restaurant')).toMatchObject({ aliases: expect.arrayContaining(['餐前小菜']) })
+  expect(await database.table('knowledgeTags').where('meaningId').equals(meaning.id).first()).toMatchObject({ tagId: 'scene:restaurant', confirmed: true })
 })
