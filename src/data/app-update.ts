@@ -30,3 +30,20 @@ export function latestReleaseNotes(markdown: string, maxItems = 4): ReleaseNotes
 export function canReloadSafely(fieldValues: readonly string[]) {
   return fieldValues.every(value => !value.trim())
 }
+
+export const autoUpdateStorageKey = 'kotoba-auto-update'
+export const lastCheckedStorageKey = 'kotoba-update-checked-at'
+
+// 自动更新默认打开，只有明确关闭时才保持关闭。
+export function parseAutoUpdate(value: string | null) {
+  return value !== 'off'
+}
+
+// 把 ISO 时间显示成本地的“年-月-日 时:分”；无效值返回“—”。
+export function formatTime(value: string | number | undefined) {
+  if (value === undefined || value === '') return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+}

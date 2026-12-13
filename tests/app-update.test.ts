@@ -28,3 +28,20 @@ describe('版本升级提示', () => {
     expect(canReloadSafely(['', '差し支えない'])).toBe(false)
   })
 })
+
+describe('版本更新设置', () => {
+  it('自动更新默认打开，只有明确关闭才关闭', async () => {
+    const { parseAutoUpdate } = await import('../src/data/app-update')
+    expect(parseAutoUpdate(null)).toBe(true)
+    expect(parseAutoUpdate('on')).toBe(true)
+    expect(parseAutoUpdate('off')).toBe(false)
+  })
+
+  it('时间显示为本地年月日时分，无效值显示破折号', async () => {
+    const { formatTime } = await import('../src/data/app-update')
+    expect(formatTime(new Date(2026, 11, 13, 9, 5).toISOString())).toBe('2026-12-13 09:05')
+    expect(formatTime('')).toBe('—')
+    expect(formatTime(undefined)).toBe('—')
+    expect(formatTime('不是时间')).toBe('—')
+  })
+})
