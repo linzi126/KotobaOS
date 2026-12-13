@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import { Rating, type Grade } from 'ts-fsrs'
 import { db } from '../data/db'
 import { commitReview, enrollExisting, getPlan, nextCard, readStudyDraft, readStudyRound, resetStudyRound, resumeStudyCard, saveStudyDraft } from '../data/study'
-import { compareDictation, gradeDictation } from '../data/dictation'
+import { answerHints, compareDictation, gradeDictation } from '../data/dictation'
 import { japaneseVoices, missingVoiceHelp, playbackFailedHelp, utteranceLang, voiceLabel } from '../data/speech'
 import type { StudyMode } from '../data/study-card'
 
@@ -42,7 +42,7 @@ const differences = computed(() => task.value && mode.value === 'dictation' && r
 const diffLabels = { missing: '漏写', extra: '多写', wrong: '写错' }
 const gloss = computed(() => task.value?.item.zh || task.value?.item.ja || task.value?.item.en || '')
 const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechSynthesis : undefined
-const hintText = computed(() => hints.value && task.value ? '开头：' + [...(task.value.item.kana || task.value.item.expression)][0] : '')
+const hintOptions = computed(() => task.value ? answerHints(task.value.item.kana || task.value.item.expression) : [])
 
 function loadVoices() {
   voices.value = synthesis ? japaneseVoices(synthesis.getVoices()) : []
@@ -200,7 +200,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="page-heading"><h1>学习中心</h1><div class="page-actions"><RouterLink to="/practice">专项练习</RouterLink><RouterLink to="/mistakes">查看错题</RouterLink></div></div>
+  <div class="page-heading"><h1>学习中心</h1><div class="page-actions"><RouterLink to="/practice">专项练习</RouterLink><RouterLink to="/dictation">听写中心</RouterLink><RouterLink to="/mistakes">查看错题</RouterLink></div></div>
   <section class="panel">
     <h2>今日学习计划</h2>
     <div class="form-grid">
@@ -237,8 +237,12 @@ onUnmounted(() => {
     <label for="study-answer">{{ mode === 'dictation' ? '输入听到的日文' : '尝试回忆答案（可选）' }}</label>
     <textarea id="study-answer" v-model="answer" rows="2" :disabled="revealed || busy" @input="persist"></textarea>
     <template v-if="!revealed">
-      <button v-if="mode === 'dictation' || gloss" class="secondary" type="button" :disabled="Boolean(hints)" @click="hints++; persist()">显示首字提示</button>
-      <p v-if="hintText" lang="ja">{{ hintText }}</p>
+      <div v-if="mode === 'dictation' || gloss">
+        <button v-if="hints < hintOptions.length" class="secondary" type="button" :disabled="busy" @click="hints++; persist()">显示{{ hints ? '下一条' : '' }}提示</button>
+        <ul v-if="hints" aria-label="已显示提示" aria-live="polite">
+          <li v-for="hint in hintOptions.slice(0, hints)" :key="hint">{{ hint }}</li>
+        </ul>
+      </div>
       <button type="button" :disabled="busy || (mode === 'dictation' && !answer.trim())" @click="revealAnswer">核对答案</button>
     </template>
     <template v-else>

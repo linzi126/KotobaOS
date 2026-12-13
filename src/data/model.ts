@@ -48,10 +48,12 @@ export const authoredExercise = z.strictObject({
   reference: text, audio: text.optional(),
 })
 const exercise = z.strictObject({ ...timed, mode: text, prompt: text, answers: list, explanation: text, authored: authoredExercise.optional() })
+export const retellAssessment = z.enum(['main-points', 'partial', 'retry'])
 const attempt = z.strictObject({
   ...timed, exerciseId: id, response: text, correct: z.boolean().nullable(),
-  hints: z.number().int().min(0),
+  hints: z.number().int().min(0), retellAssessment: retellAssessment.optional(),
 })
+export type RetellAssessment = z.infer<typeof retellAssessment>
 
 export const tables = {
   inbox: inboxSchema,

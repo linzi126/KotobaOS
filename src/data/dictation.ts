@@ -4,6 +4,13 @@ function clean(value: string) {
   return normalized(value).replace(/[\p{P}\s]/gu, '')
 }
 
+export function answerHints(answer: string) {
+  const characters = [...answer.replace(/[\p{P}\s]/gu, '')]
+  if (!characters.length) return []
+  const length = '字数（不含标点）：' + characters.length
+  return characters.length > 1 ? ['开头：' + characters[0], length] : [length]
+}
+
 export function gradeDictation(response: string, expression: string, kana: string) {
   const answer = clean(response)
   return Boolean(answer && (answer === clean(expression) || (kana && answer === clean(kana))))

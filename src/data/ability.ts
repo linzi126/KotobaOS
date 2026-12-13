@@ -20,7 +20,8 @@ export const abilityTables = ['attempts', 'exercises', 'reviews', 'usages'] as c
 
 const exerciseDimensions: Record<string, Dimension> = {
   kana: 'reading', listeningCloze: 'listening', audioRecognition: 'listening',
-  dictation: 'dictation', collocation: 'dictation', sentence: 'dictation', passage: 'dictation',
+  dictation: 'dictation', wordDictation: 'dictation', collocation: 'dictation', grammarDictation: 'dictation',
+  sentence: 'dictation', passage: 'dictation',
   zhRecall: 'recall', jaRecall: 'recall', spelling: 'recall', cloze: 'recall',
   'kana-recall': 'recall', 'context-cloze': 'recall',
   grammarCloze: 'grammar', grammarChoice: 'grammar', collocationChoice: 'grammar',

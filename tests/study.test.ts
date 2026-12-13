@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { exportBackup, restoreBackup } from '../src/data/backup'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft } from '../src/data/organize'
-import { compareDictation } from '../src/data/dictation'
-import { makePractice, recordPractice } from '../src/data/practice'
+import { answerHints, compareDictation } from '../src/data/dictation'
+import { assessRetell, makePractice, recordPractice } from '../src/data/practice'
 import { readStudyRound, resetStudyRound } from '../src/data/study'
 import { commitReview, estimatedRetention, enrollExisting, getPlan, gradeDictation, nextCard, readStudyDraft, saveStudyDraft } from '../src/data/study'
 
@@ -130,6 +130,50 @@ describe('专项练习', () => {
     expect(card?.due).toBe(first.nextReview)
     await recordPractice(itemId, 'zhMeaning', '交期', db)
     expect(await db.table('reviews').count()).toBe(1)
+  })
+
+  it('听写逐级提示进入错题作答，语法听写只使用包含目标形式的素材', async () => {
+    expect(answerHints('「𠮷」')).toEqual(['字数（不含标点）：1'])
+    expect(answerHints('納期。')).toEqual(['开头：納', '字数（不含标点）：2'])
+    const word = await add('納期', 'のうき')
+    const correct = await recordPractice(word, 'wordDictation', 'ノウキ。', db)
+    expect(correct).toMatchObject({ correct: true, answers: ['納期', 'のうき'] })
+    const wrong = await recordPractice(word, 'wordDictation', '期限', db, { hints: 2 })
+    expect(wrong.correct).toBe(false)
+    expect(await db.table('attempts').get(wrong.attemptId)).toMatchObject({ correct: false, hints: 2 })
+    expect(await db.table('mistakes').where('itemId').equals(word).first()).toMatchObject({ attemptId: wrong.attemptId })
+    await expect(recordPractice(word, 'wordDictation', '期限', db, { hints: 3 })).rejects.toThrow('提示次数无效')
+    expect(await db.table('attempts').count()).toBe(2)
+
+    const grammar = await add('～にほかならない')
+    const item = (await db.knowledge.get(grammar))!
+    expect(makePractice(item, 'grammarDictation', ['明日は休みです。'])).toBeUndefined()
+    const source = 'これは努力の結果にほかならない。'
+    await db.table('examples').add({ id: 'grammar-example', itemId: grammar, ja: source, zh: '', source: '工作' })
+    expect(await recordPractice(grammar, 'grammarDictation', source, db)).toMatchObject({ audio: source, correct: true })
+  })
+
+  it('复述参照原文自评，保留旧格式作答及新的自评而不影响客观数据', async () => {
+    const itemId = await add('納期', 'のうき')
+    const source = '納期が来週に変わりました。'
+    await db.table('examples').add({ id: 'retell-example', itemId, ja: source, zh: '', source: '工作' })
+    const answer = '来週までに提出することになりました。'
+    const result = await recordPractice(itemId, 'retell', answer, db)
+    expect(result).toMatchObject({ correct: null, reference: source, answers: [] })
+    expect(result.differences).toBeUndefined()
+    await assessRetell(result.attemptId, 'main-points', db)
+    const objective = await recordPractice(itemId, 'kana', 'のうき', db)
+    await expect(assessRetell(objective.attemptId, 'partial', db)).rejects.toThrow('找不到复述记录')
+    expect(await db.table('reviews').count()).toBe(0)
+    expect(await db.table('mistakes').count()).toBe(0)
+    expect((await abilityEvidence(itemId, db)).rows.find(row => row.key === 'speaking')?.recent).toEqual([])
+    const backup = await exportBackup(db)
+    const target = new KotobaDB('retell-restored')
+    try {
+      await restoreBackup(backup, target)
+      expect(await target.table('attempts').get(result.attemptId)).toMatchObject({ response: answer, retellAssessment: 'main-points', correct: null })
+      expect(await target.table('attempts').get(objective.attemptId)).not.toHaveProperty('retellAssessment')
+    } finally { await target.delete() }
   })
 
 })

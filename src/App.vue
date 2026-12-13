@@ -77,7 +77,7 @@ const moreLinks = [navigation[3], navigation[5], navigation[6],
 const currentTab = computed(() => {
   const path = route.path
   if (path.startsWith('/inbox/')) return '/inbox'
-  if (path === '/practice' || path === '/mistakes' || path.startsWith('/exercise/')) return '/study'
+  if (path === '/practice' || path === '/dictation' || path === '/mistakes' || path.startsWith('/exercise/')) return '/study'
   return mobileTabs.some(tab => tab.to === path) ? path : 'more'
 })
 const morePanel = ref<HTMLDialogElement>()

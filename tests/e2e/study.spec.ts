@@ -36,6 +36,8 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   await page.getByRole('button', { name: '播放日语' }).click()
   await expect(page.getByText(/本题已播放 (?:[2-9]|[1-9][0-9]+) 次/)).toBeVisible()
   await page.getByRole('button', { name: '停止播放' }).click()
+  await page.getByRole('button', { name: '显示提示' }).click()
+  await page.getByRole('button', { name: '显示下一条提示' }).click()
   await page.getByLabel('输入听到的日文').fill('運動')
   await expect.poll(() => page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -52,6 +54,7 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   })).toBe('運動')
   await page.reload()
   await expect(page.getByLabel('输入听到的日文')).toHaveValue('運動')
+  await expect(page.getByRole('list', { name: '已显示提示' })).toHaveText('开头：う字数（不含标点）：4')
   await page.getByRole('button', { name: '核对答案' }).click()
   await expect(page.getByText('有差异。', { exact: false })).toBeVisible()
   await expect(page.getByRole('list', { name: '逐字差异' })).toContainText('写错 動 → 用')
