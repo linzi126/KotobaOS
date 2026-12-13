@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RubyText from '../components/RubyText.vue'
+import VoiceDiagnostics from '../components/VoiceDiagnostics.vue'
 import { rubyFor } from '../data/ruby'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -226,6 +227,7 @@ onUnmounted(() => {
       <button class="secondary" type="button" @click="playing ? stopPlayback() : speak()">{{ playing ? '停止播放' : '播放日语' }}</button>
       <p class="muted">本题已播放 {{ plays }} 次</p>
       <p v-if="audioMessage" role="status">{{ audioMessage }}</p>
+      <VoiceDiagnostics />
     </template>
     <template v-else>
       <h2>主动回忆</h2>

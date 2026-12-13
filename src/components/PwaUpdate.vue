@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref } from 'vue'
 import { registerSW } from 'virtual:pwa-register'
+import { noUnsavedInput, watchForUpdates } from '../pwa'
 
 const available = ref(false)
 const activated = ref(false)
@@ -8,10 +9,22 @@ const applying = ref(false)
 const message = ref('')
 let update: ReturnType<typeof registerSW> | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
+let stopWatching: (() => void) | undefined
+
+// 离开应用且没有未保存输入时，直接在后台完成更新。
+function updateInBackground() {
+  if (available.value && document.visibilityState === 'hidden' && noUnsavedInput()) void applyUpdate()
+}
 
 onMounted(() => {
   update = registerSW({
-    onNeedRefresh() { available.value = true },
+    onNeedRefresh() {
+      available.value = true
+      updateInBackground()
+    },
+    onRegisteredSW(_url, registration) {
+      if (registration) stopWatching = watchForUpdates(registration, updateInBackground)
+    },
     onNeedReload() {
       activated.value = true
       if (applying.value) window.location.reload()
@@ -19,7 +32,10 @@ onMounted(() => {
     },
   })
 })
-onScopeDispose(() => clearTimeout(timer))
+onScopeDispose(() => {
+  clearTimeout(timer)
+  stopWatching?.()
+})
 
 async function applyUpdate() {
   if (applying.value || !update) return
@@ -46,7 +62,7 @@ async function applyUpdate() {
   <section v-if="available" class="panel update-panel" aria-labelledby="pwa-update-title">
     <div>
       <h2 id="pwa-update-title">新版已就绪</h2>
-      <p class="muted">保存正在编辑的内容，再刷新应用。</p>
+      <p class="muted">保存正在编辑的内容，再刷新应用。离开应用且没有未保存的输入时，会自动完成更新。</p>
       <p v-if="message" role="status">{{ message }}</p>
     </div>
     <div class="page-actions">

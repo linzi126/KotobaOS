@@ -46,7 +46,7 @@
         </div>
       </div>
     </dialog>
-    <main id="main-content" class="frame" tabindex="-1"><PwaUpdate /><RouterView /></main>
+    <main id="main-content" class="frame" tabindex="-1"><PwaUpdate /><UpdateNotice /><RouterView /></main>
   </div>
 </template>
 
@@ -55,6 +55,7 @@ import { computed, onMounted, onScopeDispose, ref, watch, watchEffect } from 'vu
 import { useRoute } from 'vue-router'
 import InterfaceIcon from './components/InterfaceIcon.vue'
 import PwaUpdate from './components/PwaUpdate.vue'
+import UpdateNotice from './components/UpdateNotice.vue'
 
 const logo = import.meta.env.BASE_URL + 'icon-192.png'
 const navigation = [
