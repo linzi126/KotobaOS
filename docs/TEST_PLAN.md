@@ -78,3 +78,9 @@ Phase 1 使用 Vitest 和 fake-indexeddb 验证原文保存、重开、备份、
 ## 知识库组合筛选与批量编辑
 
 36 项 Vitest、16 项 Chromium Playwright 和生产构建通过。验证本页批量添加词条级标签、收藏、表达排序、三标签交集以及只显示收藏。单测覆盖重复操作与失效项事务回滚。补充浏览器用例验证三个标签进入场景专项后仍参与筛选。
+
+## PWA 更新与大批量原文验收
+
+- 36 项 Vitest、18 项 Chromium Playwright 和生产构建通过。双版本 Worker 等待用户确认，升级后重载及离线查看原文。另以实际发布 `ecdaab5` 的生产构建切换到新版，等待旧页退出后自动激活，通过 390px 视口的原文保留与离线重开。
+- Chromium 真实文件导入 50,000 条 TXT 原文，预览 550 毫秒，确认至提交 15,442 毫秒。验证进度到达 50,000、每页仅渲染 30 条以及重开后仍为 1,667 页。耗时为该次并行测试环境实测值。
+- Firefox 162 通过 4 项离线用例，覆盖离线查词、自动整理、备份与恢复以及更新前后原文保留。Linux WebKit 27.2 可下载，启动因缺少 `libgtk-4.so.1`、`libgraphene-1.0.so.0`、`libharfbuzz-icu.so.0`、`libmanette-0.2.so.0`、`libhyphen.so.0` 和 `libGLESv2.so.2` 阻塞。当前环境无 Android 或 iOS 真机，安装与语音仍待真机验证。

@@ -17,7 +17,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-生产构建位于 `dist/`。运行 `npm run preview` 可检查 PWA，首次联网加载后可离线使用已安装版本。GitHub Pages 通过 Actions 从获准的 `KotobaApp` 分支部署 `dist/`，已验收的同一提交也合入 `main`。前端哈希路由和相对资源路径支持项目子目录。不同域名及浏览器配置的数据库相互独立，设备间迁移请使用 JSON 备份。
+生产构建位于 `dist/`。运行 `npm run preview` 可检查 PWA，首次联网加载后可离线使用已安装版本。遇到新版就绪提示时，先保存编辑中的内容，再选择更新并刷新。GitHub Pages 通过 Actions 从获准的 `KotobaApp` 分支部署 `dist/`，已验收的同一提交也合入 `main`。前端哈希路由和相对资源路径支持项目子目录。不同域名及浏览器配置的数据库相互独立，设备间迁移请使用 JSON 备份。
 
 ## 整理原文
 
