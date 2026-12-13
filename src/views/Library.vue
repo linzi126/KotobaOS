@@ -5,6 +5,7 @@ import { liveQuery } from 'dexie'
 import Papa from 'papaparse'
 import { db } from '../data/db'
 import { rubyFor, rubyMode as mode } from '../data/ruby'
+import ItemDeletion from '../components/ItemDeletion.vue'
 import ItemExercises from '../components/ItemExercises.vue'
 import ItemRelations from '../components/ItemRelations.vue'
 import AbilityDetails from '../components/AbilityDetails.vue'
@@ -152,6 +153,12 @@ watch(linkedId, async (id, _, onCleanup) => {
   } catch { if (marker.current) failure.value = '关联知识读取失败。' }
 }, { immediate: true })
 
+async function reportDeletion() {
+  active.value = undefined
+  page.value = 0
+  if (linkedId.value) await router.replace({ path: '/library' })
+}
+
 async function csv() {
   try {
     const output: string[][] = []
@@ -248,6 +255,7 @@ async function csv() {
         <div v-for="record in encounters" :key="record.id" class="encounter-record"><p class="raw-text"><RubyText :text="record.context" :parts="rubyFor(active, record.context)" :stage="active.stage" /></p>
           <RubyEditor :item="active" :text="record.context" @saved="active = $event" />
           <p class="muted">{{ record.source }}</p></div>
+        <ItemDeletion :key="'delete-' + active.id" :item-id="active.id" :expression="active.expression" @deleted="reportDeletion" />
       </div>
     </article>
     <div class="pager">

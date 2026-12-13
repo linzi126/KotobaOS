@@ -6,6 +6,7 @@ import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { db } from '../data/db'
+import LearningHistory from '../components/LearningHistory.vue'
 
 use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 const chart = ref<HTMLDivElement>()
@@ -147,6 +148,7 @@ watchEffect(onCleanup => {
         <div><dt>近 14 日客观题正确率</dt><dd>{{ results.graded ? Math.round(results.correct * 100 / results.graded) + '%（' + results.correct + '/' + results.graded + '）' : '未评估' }}</dd></div>
       </dl>
     </section>
+    <LearningHistory />
   </template>
 </template>
 

@@ -2,7 +2,7 @@
 import { ref, watchEffect } from 'vue'
 import { liveQuery } from 'dexie'
 import { db } from '../data/db'
-import { authoredModes, createExercise, type AuthoredMode, type SavedExercise } from '../data/authored-practice'
+import { authoredModes, createExercise, isChoiceMode, type AuthoredMode, type SavedExercise } from '../data/authored-practice'
 
 const props = defineProps<{ itemId: string }>()
 const open = ref(false)
@@ -52,7 +52,7 @@ async function save() {
       <label>自编题型<select v-model="mode"><option v-for="(label, key) in authoredModes" :key="key" :value="key">{{ label }}</option></select></label>
       <label>题目<textarea v-model="prompt" required rows="2"></textarea></label>
       <label v-if="mode === 'ordering'">按正确顺序逐行填写片段<textarea v-model="options" rows="4"></textarea></label>
-      <label v-if="mode.endsWith('Choice')">选项（每行一个）<textarea v-model="options" rows="4"></textarea></label>
+      <label v-if="isChoiceMode(mode)">选项（每行一个）<textarea v-model="options" rows="4"></textarea></label>
       <label v-if="mode !== 'ordering'">可接受答案（每行一个）<textarea v-model="answers" rows="2"></textarea></label>
       <label>解析<textarea v-model="explanation" rows="2"></textarea></label>
       <button :disabled="busy || !prompt.trim()">保存自编题</button>

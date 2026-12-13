@@ -98,6 +98,9 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   await page.getByRole('button', { name: '查看全部知识' }).click()
   await page.locator('article').filter({ hasText: '運用' }).getByRole('button', { name: '知识详情' }).click()
   await page.getByText('实际用语日志', { exact: true }).click()
+  await page.getByText('生成实际运用任务', { exact: true }).click()
+  await page.getByRole('button', { name: '日常生活', exact: true }).click()
+  await expect(page.getByLabel('使用场景')).toHaveValue('日常生活')
   await page.getByLabel('实际表达').fill('この仕組みを運用します。')
   await page.getByRole('button', { name: '保存使用记录' }).click()
   await expect(page.getByRole('status')).toHaveText('已保存实际使用记录。')
@@ -118,6 +121,9 @@ test('入库后学习、恢复草稿并记录听写错题', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
   await page.getByText('按日查看数据').click()
   await expect(page.locator('tbody tr')).toHaveCount(14)
+  await page.getByText('长期学习统计', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /今年/ })).toBeVisible()
+  await expect(page.getByText(/FSRS 估计保持率 .*已评估 1 张卡/)).toBeVisible()
   await page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('kotoba-os')

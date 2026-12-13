@@ -36,6 +36,38 @@ export function draft(raw: string, inboxId: string, source: string): Candidate {
     meanings: [], tags: Object.keys(tagConfidence), examples: [], tagConfidence }
 }
 
+function sameSense(one: Meaning, other: Meaning) {
+  return Boolean((one.dictionaryId && one.dictionaryId === other.dictionaryId && one.en && one.en === other.en)
+    || (normalized(one.zh) && normalized(one.zh) === normalized(other.zh))
+    || (normalized(one.ja) && normalized(one.ja) === normalized(other.ja)))
+}
+
+async function mergeEvidence(item: KnowledgeItem, candidate: Candidate, database: typeof db) {
+  if (item.kind !== candidate.kind) return false
+  const kana = normalized(candidate.kana || '')
+  const existingKana = normalized(item.kana)
+  if (kana && existingKana && kana !== existingKana) return false
+  if (normalized(candidate.expression) === normalized(item.expression)) return true
+  if (!kana || kana !== existingKana) return false
+  const meanings = await database.table<Meaning>('meanings').where('itemId').equals(item.id).toArray()
+  return candidate.meanings.some(meaning => meanings.some(other => sameSense(meaning, other)))
+}
+
+export async function matchKnowledge(candidate: Candidate, database = db) {
+  const expression = candidate.expression.trim().normalize('NFC')
+  const kana = normalized(candidate.kana || '')
+  const indexed = await Promise.all([
+    database.knowledge.where('expression').anyOf([...new Set([expression, normalized(expression)])]).limit(40).toArray(),
+    kana ? database.knowledge.where('kana').anyOf([...new Set([candidate.kana!.trim(), kana])]).limit(40).toArray() : [],
+    kana ? database.table<{ itemId: string }>('readings').where('kana').equals(kana).limit(40).toArray() : [],
+  ])
+  const alternatives = await database.knowledge.bulkGet(indexed[2].map(reading => reading.itemId))
+  const records = new Map([...indexed[0], ...indexed[1], ...alternatives].filter(item => item !== undefined).map(item => [item.id, item]))
+  return Promise.all([...records.values()].map(async item => ({
+    item, mergeable: await mergeEvidence(item, candidate, database),
+  })))
+}
+
 type RawEntry = { raw: string; source: string }
 
 export async function parseRawFile(file: Pick<File, 'name' | 'text'>): Promise<RawEntry[]> {
@@ -107,9 +139,8 @@ export async function confirmCandidates(inboxId: string, selections: Selection[]
       let itemId: string = crypto.randomUUID()
       const existing = mergeId ? await database.knowledge.get(mergeId) : undefined
       if (mergeId) {
-        if (!existing || normalized(existing.expression) !== normalized(expression) || existing.kind !== type ||
-          (kana && existing.kana && normalized(kana) !== normalized(existing.kana))) {
-          throw new Error('同一知识点须具有相同表达、类型和相容读音。')
+        if (!existing || !await mergeEvidence(existing, candidate, database)) {
+          throw new Error('同一知识点须具有相同表达及相容读音；不同表记也须有一致的读音和词义证据。')
         }
         itemId = existing.id
         await database.knowledge.update(itemId, { encounters: existing.encounters + 1, updatedAt: now })

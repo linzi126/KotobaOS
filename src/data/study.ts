@@ -240,3 +240,19 @@ export async function commitReview(card: StudyCard, input: {
     return { rating, correct, due, completed }
   })
 }
+
+export async function estimatedRetention(database = db, now = new Date()) {
+  const model = fsrs()
+  let sum = 0
+  let count = 0
+  await database.table<StudyCard>('cards').each(card => {
+    if (card.schedulerVersion !== FSRSVersion || !card.state.last_review) return
+    const state = savedCard.safeParse(card.state)
+    if (!state.success || state.data.stability <= 0 || !state.data.last_review || state.data.last_review > now.toISOString()) return
+    const value = model.retrievability(state.data, now)
+    if (!Number.isFinite(value)) return
+    sum += value
+    count++
+  })
+  return { count, value: count ? sum / count : null }
+}

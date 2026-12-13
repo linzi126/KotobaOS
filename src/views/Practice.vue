@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import LocalSpeech from '../components/LocalSpeech.vue'
 import RubyText from '../components/RubyText.vue'
 import { rubyFor } from '../data/ruby'
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
 import { itemsWithTags, listTags, tagScope } from '../data/tags'
@@ -19,38 +20,6 @@ const error = ref('')
 const busy = ref(false)
 const examples = ref<string[]>([])
 const question = computed(() => item.value && makePractice(item.value, mode.value, examples.value))
-const audioError = ref('')
-const rate = ref(1)
-const synthesis = window.speechSynthesis
-let speaking: SpeechSynthesisUtterance | undefined
-
-function stopAudio() {
-  if (!speaking) return
-  speaking.onend = null
-  speaking.onerror = null
-  speaking = undefined
-  synthesis.cancel()
-}
-
-function play() {
-  if (!question.value?.audio) return
-  stopAudio()
-  const voice = synthesis?.getVoices().find(entry => entry.localService && /^ja(?:-|$)/i.test(entry.lang))
-  if (!voice || typeof SpeechSynthesisUtterance === 'undefined') {
-    audioError.value = '浏览器没有可用的本地日语语音。'
-    return
-  }
-  audioError.value = ''
-  const utterance = new SpeechSynthesisUtterance(question.value.audio)
-  utterance.voice = voice
-  utterance.lang = voice.lang
-  utterance.rate = rate.value
-  utterance.onend = () => { speaking = undefined }
-  utterance.onerror = () => { speaking = undefined; audioError.value = '日语播放失败，请重试。' }
-  speaking = utterance
-  synthesis.speak(utterance)
-}
-onScopeDispose(stopAudio)
 let offset = 0
 let generation = 0
 
@@ -59,8 +28,6 @@ async function load(reset = false) {
   const selectedMode = mode.value
   const selectedTags = [...new Set([tag.value, extraTag.value].filter(Boolean))]
   if (reset) offset = 0
-  stopAudio()
-  audioError.value = ''
   examples.value = []
   item.value = undefined
   response.value = ''
@@ -125,11 +92,7 @@ watch([mode, tag, extraTag], () => load(true), { immediate: true })
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
     <form v-if="question" @submit.prevent="submit">
       <h2 class="raw-text">{{ question.prompt }}</h2>
-      <div v-if="question.audio" class="page-actions">
-        <button type="button" @click="play">播放日语</button>
-        <label>语速<select v-model.number="rate"><option :value="1">正常</option><option :value=".7">慢速</option></select></label>
-      </div>
-      <p v-if="audioError" role="alert">{{ audioError }}</p>
+      <LocalSpeech v-if="question.audio && !result" :text="question.audio" />
       <label>你的答案<textarea v-model="response" :disabled="busy || Boolean(result)" /></label>
       <button :disabled="busy || !response.trim() || Boolean(result)">提交答案</button>
       <div v-if="result" class="notice" role="status">

@@ -3,6 +3,8 @@ import { abilityEvidence } from '../src/data/ability'
 import { createExercise, submitExercise } from '../src/data/authored-practice'
 import { saveRuby } from '../src/data/ruby'
 import { commonMistakeReasons, nextMistakeVariant, saveRetest } from '../src/data/retest'
+import { deleteKnowledge } from '../src/data/delete-knowledge'
+import { addRelation } from '../src/data/relations'
 import { Rating } from 'ts-fsrs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { exportBackup, restoreBackup } from '../src/data/backup'
@@ -11,7 +13,7 @@ import { confirmCandidates, draft } from '../src/data/organize'
 import { compareDictation } from '../src/data/dictation'
 import { makePractice, recordPractice } from '../src/data/practice'
 import { readStudyRound, resetStudyRound } from '../src/data/study'
-import { commitReview, enrollExisting, getPlan, gradeDictation, nextCard, readStudyDraft, saveStudyDraft } from '../src/data/study'
+import { commitReview, estimatedRetention, enrollExisting, getPlan, gradeDictation, nextCard, readStudyDraft, saveStudyDraft } from '../src/data/study'
 
 let db: KotobaDB
 const future = new Date('2030-01-05T03:00:00.000Z')
@@ -195,4 +197,39 @@ it('同类错题队列按词条去重，成功复测后停止重复推荐', asyn
   expect(next.variant.prompt).toBe('のうき')
   expect(await saveRetest(next.id, next.variant, '納期', db)).toBe(true)
   expect(await nextMistakeVariant('主动回忆失败', new Set(), db)).toBeUndefined()
+})
+
+
+it('保持率只计入可用的已复习卡，自编听音题使用当前词条', async () => {
+  const itemId = await add('納期', 'のうき', '交期')
+  expect(await estimatedRetention(db, future)).toEqual({ count: 0, value: null })
+  const draft = { itemId, mode: 'audioRecognition' as const, prompt: '选出听到的词', options: ['納期', '期限'], answers: ['期日'], explanation: '' }
+  await expect(createExercise(draft, db)).rejects.toThrow('与选项相符')
+  await expect(createExercise({ ...draft, answers: ['期限'] }, db)).rejects.toThrow('当前词条')
+  const id = await createExercise({ ...draft, answers: ['納期'] }, db)
+  expect(await db.table('exercises').get(id)).toMatchObject({ authored: { audio: '納期' } })
+  expect((await submitExercise(id, '納期', db)).correct).toBe(true)
+  const task = (await nextCard('recall', db, future))!
+  await commitReview(task.card, { rating: Rating.Good, response: '納期', hints: 0, retention: .9 }, db, future)
+  const result = await estimatedRetention(db, future)
+  expect(result.count).toBe(1)
+  expect(result.value).toBeCloseTo(1)
+})
+
+
+it('确认后事务删除关联学习数据，保留其他词条与原文', async () => {
+  const itemId = await add('納期', 'のうき', '交期')
+  const other = await add('期限', 'きげん', '期限')
+  await addRelation(other, itemId, '近义词', db)
+  await recordPractice(itemId, 'zhRecall', '資料', db)
+  await expect(deleteKnowledge(itemId, '', db)).rejects.toThrow('请先确认')
+  expect(await db.knowledge.count()).toBe(2)
+  await deleteKnowledge(itemId, '删除', db)
+  expect(await db.knowledge.count()).toBe(1)
+  expect(await db.inbox.count()).toBe(2)
+  const backup = await exportBackup(db)
+  expect(backup.tables.relations).toHaveLength(0)
+  expect(backup.tables.mistakes).toHaveLength(0)
+  expect(backup.tables.reviews).toHaveLength(0)
+  expect(backup.tables.cards.every(row => row.itemId === other)).toBe(true)
 })

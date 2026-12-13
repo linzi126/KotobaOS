@@ -45,7 +45,7 @@ const cards = z.strictObject({
 export const authoredExercise = z.strictObject({
   format: z.enum(['choice', 'order', 'text']),
   options: z.array(text.min(1)).max(20),
-  reference: text,
+  reference: text, audio: text.optional(),
 })
 const exercise = z.strictObject({ ...timed, mode: text, prompt: text, answers: list, explanation: text, authored: authoredExercise.optional() })
 const attempt = z.strictObject({

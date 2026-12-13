@@ -2,6 +2,19 @@ import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
 test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class {} })
+    const speech = new EventTarget()
+    Object.assign(speech, {
+      getVoices: () => [{ voiceURI: 'test-ja', name: '测试日语', lang: 'ja-JP', localService: true }],
+      cancel: () => undefined,
+      speak: (utterance: SpeechSynthesisUtterance) => {
+        utterance.onstart?.call(utterance, new Event('start') as SpeechSynthesisEvent)
+        setTimeout(() => utterance.onend?.call(utterance, new Event('end') as SpeechSynthesisEvent), 10)
+      },
+    })
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: speech })
+  })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/#/inbox')
   await page.getByText('批量导入原文', { exact: true }).click()
@@ -50,6 +63,8 @@ test('从批量原文、AI 候选预览到场景搜索', async ({ page }) => {
   await page.getByLabel('题型').selectOption('sentence')
   await expect(page.getByRole('heading', { name: '听音后写出完整例句' })).toBeVisible()
   await expect(page.getByText('旧版に切り戻す。')).toHaveCount(0)
+  await page.getByRole('button', { name: '播放日语' }).click()
+  await expect(page.getByText('已播放 1 次')).toBeVisible()
   await page.getByLabel('你的答案').fill('旧版に切り戻す')
   await page.getByRole('button', { name: '提交答案' }).click()
   await expect(page.getByRole('status')).toContainText('回答正确')
@@ -126,6 +141,20 @@ test('词义自定义标签保存后可在知识库筛选', async ({ page }) => 
   await expect(page.getByRole('button', { name: '居酒屋菜单', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '居酒屋菜单', exact: true }).click()
   await expect(page.locator('.scene-stats dd').first()).toHaveText('1')
+  await page.getByRole('button', { name: '知识详情' }).click()
+  await page.getByText('删除知识点', { exact: true }).click()
+  await page.getByRole('button', { name: '准备删除' }).click()
+  const deleteButton = page.getByRole('button', { name: '删除词条及学习记录' })
+  await expect(deleteButton).toBeDisabled()
+  await page.getByLabel('输入「删除」确认').fill('删除')
+  page.once('dialog', dialog => dialog.dismiss())
+  await deleteButton.click()
+  await expect(page.locator('article')).toHaveCount(1)
+  page.once('dialog', dialog => dialog.accept())
+  await deleteButton.click()
+  await expect(page.locator('article')).toHaveCount(0)
+  await page.getByRole('link', { name: '收件箱', exact: true }).click()
+  await expect(page.locator('article')).toContainText('お通し')
 })
 
 

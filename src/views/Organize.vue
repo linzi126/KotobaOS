@@ -2,20 +2,20 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { db } from '../data/db'
-import { confirmCandidates, draft, kinds, normalized, taxonomy, type Candidate } from '../data/organize'
+import { confirmCandidates, draft, kinds, matchKnowledge, normalized, taxonomy, type Candidate } from '../data/organize'
 import { makePrompt, parseCandidates } from '../data/ai'
 import { lookupDictionary, segmentJapanese, type DictionaryEntry } from '../data/dictionary'
 import { analyzeJapanese } from '../data/morphology'
 import { failPreparation, loadPreparation, savePreparation, startPreparation } from '../data/inbox-draft'
 import { listTags } from '../data/tags'
 import { tagDimensions } from '../data/taxonomy'
-import type { Inbox, KnowledgeItem } from '../data/model'
+import type { Inbox } from '../data/model'
 
 const route = useRoute()
 const router = useRouter()
 const entry = ref<Inbox>()
 const loading = ref(true)
-type DraftRow = { candidate: Candidate; selected: boolean; mergeId: string; matches: KnowledgeItem[]; dictionary: DictionaryEntry[]; dictionaryMessage: string; surface?: string }
+type DraftRow = { candidate: Candidate; selected: boolean; mergeId: string; matches: Awaited<ReturnType<typeof matchKnowledge>>; dictionary: DictionaryEntry[]; dictionaryMessage: string; surface?: string }
 const rows = ref<DraftRow[]>([])
 const input = ref('')
 const busy = ref(false)
@@ -23,13 +23,14 @@ const message = ref('')
 const provenance = ref<'local' | 'ai'>('local')
 const availableTags = ref(taxonomy)
 const ai = ref(false)
+const lookupVersions = new WeakMap<DraftRow, number>()
 
 async function lookup(row: DraftRow) {
   row.mergeId = ''
   row.dictionary = []
   row.dictionaryMessage = ''
   const expression = row.candidate.expression
-  row.matches = await db.knowledge.where('expression').equals(expression.trim().normalize('NFC')).toArray()
+  await refreshMatches(row)
   if (row.candidate.kind === 'context' || row.candidate.kind === 'grammar') return
   try {
     const dictionary = await lookupDictionary(expression)
@@ -37,6 +38,18 @@ async function lookup(row: DraftRow) {
   } catch {
     if (row.candidate.expression === expression) row.dictionaryMessage = '无法读取离线词典，可继续手动整理。'
   }
+}
+
+async function refreshMatches(row: DraftRow) {
+  const version = (lookupVersions.get(row) || 0) + 1
+  lookupVersions.set(row, version)
+  const snapshot = JSON.parse(JSON.stringify(row.candidate)) as Candidate
+  try {
+    const matches = await matchKnowledge(snapshot)
+    if (lookupVersions.get(row) !== version) return
+    row.matches = matches
+    if (!matches.some(match => match.item.id === row.mergeId && match.mergeable)) row.mergeId = ''
+  } catch { row.dictionaryMessage = '无法完成重复检查，请重试。' }
 }
 
 function useDictionary(row: DraftRow, entry: DictionaryEntry) {
@@ -48,6 +61,7 @@ function useDictionary(row: DraftRow, entry: DictionaryEntry) {
       row.candidate.meanings.push({ zh: '', ja: '', qualifier: '', en, dictionaryId: id })
     }
   }
+  void refreshMatches(row)
 }
 
 async function setRows(candidates: Candidate[], surfaces: (string | undefined)[] = []) {
@@ -74,7 +88,7 @@ watch(() => route.params.id, async id => {
         rows.value.forEach((row, index) => {
           row.selected = saved.rows[index].selected
           const merge = saved.rows[index].mergeId
-          if (row.matches.some(match => match.id === merge)) row.mergeId = merge
+          if (row.matches.some(match => match.item.id === merge && match.mergeable)) row.mergeId = merge
         })
         message.value = '已恢复候选草稿。'
       } else await setRows([draft(raw, id, source)])
@@ -212,8 +226,8 @@ async function save() {
           <input :id="'expression-' + index" v-model="row.candidate.expression" lang="ja" @change="lookup(row)">
           <p v-if="row.surface && row.surface !== row.candidate.expression" class="muted">原文形式：<span lang="ja">{{ row.surface }}</span></p>
           <div class="form-grid">
-            <label>知识类型<select v-model="row.candidate.kind" @change="row.mergeId = ''"><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
-            <label>假名<input v-model="row.candidate.kana" lang="ja" @change="row.mergeId = ''"></label>
+            <label>知识类型<select v-model="row.candidate.kind" @change="refreshMatches(row)"><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
+            <label>假名<input v-model="row.candidate.kana" lang="ja" @change="refreshMatches(row)"></label>
           </div>
           <section v-if="row.dictionary.length" class="workflow">
             <h3>JMdict 候选</h3>
@@ -228,8 +242,8 @@ async function save() {
           </section>
           <p v-if="row.dictionaryMessage" class="muted">{{ row.dictionaryMessage }}</p>
           <div v-for="(meaning, meaningIndex) in row.candidate.meanings" :key="meaningIndex" class="form-grid">
-            <label>中文释义<input v-model="meaning.zh"></label>
-            <label>日语释义<input v-model="meaning.ja" lang="ja"></label>
+            <label>中文释义<input v-model="meaning.zh" @change="refreshMatches(row)"></label>
+            <label>日语释义<input v-model="meaning.ja" lang="ja" @change="refreshMatches(row)"></label>
             <label>词义备注<input v-model="meaning.qualifier"></label>
             <label v-if="meaning.en !== undefined">英语释义<input v-model="meaning.en" lang="en"></label>
           </div>
@@ -246,11 +260,11 @@ async function save() {
           </fieldset>
           <p v-if="row.candidate.tags.some(tag => !availableTags.some(available => available.label === tag))" class="muted">未匹配到标准标签的建议不会入库。</p>
           <ul v-if="row.candidate.examples.length"><li v-for="(example, n) in row.candidate.examples" :key="n"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</li></ul>
-          <label v-if="row.matches.length">发现同形表达，请确认是否同义
+          <label v-if="row.matches.length">发现同形或同音词条，请核对词义
             <select v-model="row.mergeId">
               <option value="">另存为独立知识点</option>
-              <option v-for="match in row.matches" :key="match.id" :value="match.id" :disabled="match.kind !== row.candidate.kind">
-                记为再次遇见 · {{ match.expression }} {{ match.kana }} {{ match.zh || match.ja || '（无释义）' }}
+              <option v-for="match in row.matches" :key="match.item.id" :value="match.item.id" :disabled="!match.mergeable">
+                {{ match.mergeable ? '记为再次遇见' : '表记或词义待核对' }} · {{ match.item.expression }} {{ match.item.kana }} {{ match.item.zh || match.item.ja || '（无释义）' }}
               </option>
             </select>
           </label>

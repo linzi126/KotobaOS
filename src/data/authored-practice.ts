@@ -5,6 +5,7 @@ import { tables } from './model'
 import { refreshAbilityStage } from './ability'
 
 export const authoredModes = {
+  audioRecognition: '听音辨词',
   grammarChoice: '语法接续或辨析',
   collocationChoice: '固定搭配',
   synonymChoice: '近义词辨析',
@@ -14,6 +15,10 @@ export const authoredModes = {
 } as const
 export type AuthoredMode = keyof typeof authoredModes
 export type SavedExercise = z.infer<typeof tables.exercises>
+
+export function isChoiceMode(mode: AuthoredMode) {
+  return mode.endsWith('Choice') || mode === 'audioRecognition'
+}
 
 type Draft = Pick<SavedExercise, 'itemId' | 'prompt' | 'answers' | 'explanation'> & {
   mode: AuthoredMode
@@ -26,7 +31,7 @@ export async function createExercise(draft: Draft, database = db) {
   const explanation = draft.explanation.trim()
   if (!Object.hasOwn(authoredModes, mode) || !prompt) throw new Error('请填写题目并选择题型。')
   const options = draft.options.map(value => value.trim()).filter(Boolean)
-  const format = mode === 'ordering' ? 'order' : mode.endsWith('Choice') ? 'choice' : 'text'
+  const format = mode === 'ordering' ? 'order' : isChoiceMode(mode) ? 'choice' : 'text'
   let answers = draft.answers.map(value => value.trim()).filter(Boolean)
   if (format === 'order') {
     if (options.length < 2 || options.length > 12 || new Set(options).size < 2) throw new Error('语序题需要 2 至 12 个片段，按正确顺序逐行填写。')
@@ -44,7 +49,12 @@ export async function createExercise(draft: Draft, database = db) {
     authored: { format, options: format === 'text' ? [] : options, reference: format === 'order' ? options.join('') : answers.join(' / ') },
   })
   return database.transaction('rw', ['knowledge', 'exercises'], async () => {
-    if (!await database.knowledge.get(itemId)) throw new Error('词条已更新，请重新打开。')
+    const item = await database.knowledge.get(itemId)
+    if (!item) throw new Error('词条已更新，请重新打开。')
+    if (mode === 'audioRecognition') {
+      if (normalized(answers[0]) !== normalized(item.expression)) throw new Error('听音辨词的正确选项须为当前词条的日语表达。')
+      exercise.authored!.audio = item.expression
+    }
     await database.table('exercises').add(exercise)
     return exercise.id
   })

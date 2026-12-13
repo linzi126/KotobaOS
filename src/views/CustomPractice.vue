@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
 import { submitExercise, type SavedExercise } from '../data/authored-practice'
+import LocalSpeech from '../components/LocalSpeech.vue'
 import RubyText from '../components/RubyText.vue'
 import { rubyFor } from '../data/ruby'
 import type { KnowledgeItem } from '../data/model'
@@ -71,6 +72,7 @@ async function submit() {
   <section v-if="question && item" class="panel">
     <form @submit.prevent="submit">
       <h2><RubyText :text="question.prompt" :parts="rubyFor(item, question.prompt)" :stage="item.stage" /></h2>
+      <LocalSpeech v-if="question.authored?.audio && !result" :text="question.authored.audio" />
       <fieldset :disabled="busy || Boolean(result)">
         <template v-if="format === 'order'">
           <p class="muted">按正确顺序点击片段。点击已选片段可移回。</p>

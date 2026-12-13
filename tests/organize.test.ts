@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { assignTag, itemsWithTags, listTags, mergeCustomTag, saveCustomTag, tagScope } from '../src/data/tags'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
-import { confirmCandidates, draft, importRawFile, parseRawFile } from '../src/data/organize'
+import { confirmCandidates, draft, importRawFile, matchKnowledge, parseRawFile } from '../src/data/organize'
 import { parseCandidates } from '../src/data/ai'
 import { failPreparation, loadPreparation, savePreparation, startPreparation } from '../src/data/inbox-draft'
 import { exportBackup, restoreBackup } from '../src/data/backup'
@@ -127,4 +127,21 @@ it('自动标签记录规则置信度并保持人工确认', async () => {
   const links = await database.table('knowledgeTags').where('itemId').equals(itemId).toArray()
   expect(links).toEqual(expect.arrayContaining([expect.objectContaining({ tagId: 'scene:government', confidence: .7, confirmed: true })]))
   expect(candidate.tags).not.toContain('高频')
+})
+
+
+it('只在读音和词义兼容时允许合并不同表记', async () => {
+  const first = await capture('引越し', '', database)
+  const second = await capture('引っ越し', '', database)
+  const [itemId] = await confirmCandidates(first, [{ candidate: {
+    ...draft('引越し', first, ''), kana: 'ひっこし', meanings: [{ zh: '搬家', ja: '', qualifier: '' }],
+  } }], 'manual', database)
+  const candidate = { ...draft('引っ越し', second, ''), kana: 'ひっこし' }
+  expect(await matchKnowledge(candidate, database)).toMatchObject([{ item: { id: itemId }, mergeable: false }])
+  await expect(confirmCandidates(second, [{ candidate, mergeId: itemId }], 'manual', database)).rejects.toThrow('词义证据')
+  candidate.meanings = [{ zh: '搬家', ja: '', qualifier: '' }]
+  expect(await matchKnowledge(candidate, database)).toMatchObject([{ item: { id: itemId }, mergeable: true }])
+  expect(await confirmCandidates(second, [{ candidate, mergeId: itemId }], 'manual', database)).toEqual([itemId])
+  expect(await database.knowledge.count()).toBe(1)
+  expect(await database.table('encounters').where('itemId').equals(itemId).count()).toBe(2)
 })
