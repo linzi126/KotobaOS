@@ -46,7 +46,7 @@
 - [x] 听写音频循环、播放计数、可调语速和逐字增删错。证据：`study.test.ts`、`study.spec.ts`（语音接口使用测试替身）。
 - [x] 从已收录素材生成搭配听写、例句听写、短文听写及听力填空，支持本地 TTS、判分和逐字差异。证据：`study.test.ts`、`organize.spec.ts`。
 - [x] 专项听写可选本地日语语音、调整语速及循环播放，提供播放次数反馈。证据：`organize.spec.ts`（使用测试替身）。
-- [x] 兼容 ja_JP 语言代码、联网日语语音和空语音列表（交给系统 ja-JP 朗读并提示安装语音包）。证据：`speech.test.ts`、`speech.spec.ts`（语音接口使用测试替身）。
+- [x] 兼容 ja_JP 语言代码和联网日语语音；没有日语语音时默认使用内置离线日语引擎（piper-plus + CSS10 模型），断网可用。证据：`speech.test.ts`、`speech.spec.ts`（真实合成，系统语音接口使用测试替身）。
 - [x] 独立听写中心、单词和语法听写、逐级提示、听后复述与自评，提示次数和未评分复述随备份保存。证据：`study.test.ts`、`study.spec.ts`、`organize.spec.ts`。
 - [ ] Android／iOS 真机日语音频。浏览器自动测试用 Web Speech 测试替身验证调用与播放计数，当前无真机。
 - [x] 中文／日语释义回忆、读音双向、原文填空与开放式情景造句。客观错题入库，主观作答保留为未评分。证据：`study.test.ts`、`organize.spec.ts`。

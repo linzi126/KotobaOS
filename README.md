@@ -31,6 +31,7 @@ CSV 使用 `raw` 列，`source` 可选。JSON 原文导入使用字符串数组�
 
 - [功能验收清单](docs/FEATURE_CHECKLIST.md)
 - [离线词典数据与许可](docs/DICTIONARY.md)
+- [日语朗读与离线引擎](docs/SPEECH.md)
 - [产品需求](docs/PRD.md)
 - [架构](docs/ARCHITECTURE.md)
 - [数据库](docs/DATABASE.md)
