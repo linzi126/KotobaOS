@@ -5,6 +5,7 @@
 ## P0 · 收录、整理和知识库
 
 - [x] 快速收录原文、来源及时间，刷新后可查。证据：`backup.test.ts`、`phase-one.spec.ts`。
+- [x] 首页自动整理词汇和短语，预填可采用的离线词典义项，保存待确认草稿后一次确认入库。证据：`dictionary.spec.ts`、`organize.test.ts`。
 - [x] 收件箱分页，TXT、CSV、JSON 原文导入前预览，确认后事务写入。证据：`organize.test.ts`、`organize.spec.ts`。
 - [x] 统一知识模型、规则候选、编辑候选并选择入库。证据：`organize.test.ts`、`organize.spec.ts`。
 - [x] 同形表达可分开保存，人工确定重复时记为再次遇见并保留上下文。证据：`organize.test.ts`。

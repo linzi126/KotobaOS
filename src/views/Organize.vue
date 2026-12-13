@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { db } from '../data/db'
 import { confirmCandidates, draft, kinds, matchKnowledge, normalized, taxonomy, type Candidate } from '../data/organize'
 import { makePrompt, parseCandidates } from '../data/ai'
 import { lookupDictionary, segmentJapanese, type DictionaryEntry } from '../data/dictionary'
+import { dictionaryCandidate } from '../data/quick-prepare'
 import { analyzeJapanese } from '../data/morphology'
 import { failPreparation, loadPreparation, savePreparation, startPreparation } from '../data/inbox-draft'
 import { listTags } from '../data/tags'
@@ -13,6 +14,7 @@ import type { Inbox } from '../data/model'
 
 const route = useRoute()
 const router = useRouter()
+const quick = computed(() => route.query.quick === '1')
 const entry = ref<Inbox>()
 const loading = ref(true)
 type DraftRow = { candidate: Candidate; selected: boolean; mergeId: string; matches: Awaited<ReturnType<typeof matchKnowledge>>; dictionary: DictionaryEntry[]; dictionaryMessage: string; surface?: string }
@@ -53,14 +55,8 @@ async function refreshMatches(row: DraftRow) {
 }
 
 function useDictionary(row: DraftRow, entry: DictionaryEntry) {
-  const [id, kana, meanings] = entry
-  if (row.candidate.kana !== kana) row.mergeId = ''
-  row.candidate.kana = kana
-  for (const en of meanings) {
-    if (!row.candidate.meanings.some(meaning => meaning.en === en && meaning.dictionaryId === id)) {
-      row.candidate.meanings.push({ zh: '', ja: '', qualifier: '', en, dictionaryId: id })
-    }
-  }
+  if (row.candidate.kana !== entry[1]) row.mergeId = ''
+  row.candidate = dictionaryCandidate({ ...row.candidate, kana: entry[1] }, entry)
   void refreshMatches(row)
 }
 
@@ -90,7 +86,7 @@ watch(() => route.params.id, async id => {
           const merge = saved.rows[index].mergeId
           if (row.matches.some(match => match.item.id === merge && match.mergeable)) row.mergeId = merge
         })
-        message.value = '已恢复候选草稿。'
+        if (!quick.value) message.value = '已恢复候选草稿。'
       } else await setRows([draft(raw, id, source)])
     }
   } catch { message.value = '无法读取原文。' }
@@ -192,11 +188,12 @@ async function save() {
 </script>
 
 <template>
-  <div class="page-heading"><h1>整理原文</h1><RouterLink to="/inbox">返回收件箱</RouterLink></div>
+  <div class="page-heading"><h1>{{ quick ? '确认整理结果' : '整理原文' }}</h1><RouterLink to="/inbox">返回收件箱</RouterLink></div>
   <p v-if="loading">读取中…</p>
   <p v-else-if="!entry">找不到这条原文。</p>
   <template v-else>
-    <section class="panel">
+    <details class="panel" :open="!quick || entry.status === 'filed'">
+      <summary>已保存的原文与整理工具</summary>
       <h2>已保存的原文</h2>
       <p lang="ja" class="raw-text">{{ entry.raw }}</p>
       <p v-if="entry.source" class="muted">{{ entry.source }}</p>
@@ -216,10 +213,16 @@ async function save() {
           <button type="button" :disabled="busy || !input.trim()" @click="importAI">验证并预览</button>
         </details>
       </template>
-    </section>
+    </details>
     <form v-if="entry.status !== 'filed'" @submit.prevent="save">
       <fieldset :disabled="busy">
         <legend>候选知识</legend>
+        <section v-if="quick" class="panel workflow">
+          <h2>{{ rows.length }} 条待确认</h2>
+          <p class="muted">离线词典提供假名和英语释义。核对下方结果即可确认，空白字段可留空。</p>
+          <p v-if="route.query.dictionary === 'unavailable'" class="muted">词典暂不可用，原文和基础候选已保留。</p>
+          <button type="submit" :disabled="busy || !rows.some(row => row.selected)">确认所选候选入库</button>
+        </section>
         <section v-for="(row, index) in rows" :key="index" class="panel candidate">
           <label class="check"><input v-model="row.selected" type="checkbox"> 收录候选 {{ index + 1 }}</label>
           <label :for="'expression-' + index">日语表达</label>
@@ -229,7 +232,7 @@ async function save() {
             <label>知识类型<select v-model="row.candidate.kind" @change="refreshMatches(row)"><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
             <label>假名<input v-model="row.candidate.kana" lang="ja" @change="refreshMatches(row)"></label>
           </div>
-          <section v-if="row.dictionary.length" class="workflow">
+          <section v-if="row.dictionary.length && !(quick && row.dictionary.length === 1 && row.candidate.meanings.some(meaning => meaning.dictionaryId === row.dictionary[0][0]))" class="workflow">
             <h3>JMdict 候选</h3>
             <p class="muted">英语义项。请根据上下文选择读音和对应词义。</p>
             <ul>
@@ -241,6 +244,8 @@ async function save() {
             <a href="./dictionary/NOTICE.txt" target="_blank" rel="noopener">JMdict 来源与许可</a>
           </section>
           <p v-if="row.dictionaryMessage" class="muted">{{ row.dictionaryMessage }}</p>
+          <p v-else-if="quick && !row.dictionary.length && !row.candidate.meanings.length && row.candidate.kind === 'word'"
+            class="muted">词典未找到可带入的释义，可先收录原词。</p>
           <div v-for="(meaning, meaningIndex) in row.candidate.meanings" :key="meaningIndex" class="form-grid">
             <label>中文释义<input v-model="meaning.zh" @change="refreshMatches(row)"></label>
             <label>日语释义<input v-model="meaning.ja" lang="ja" @change="refreshMatches(row)"></label>
@@ -270,7 +275,7 @@ async function save() {
           </label>
         </section>
         <button type="button" class="secondary" :disabled="busy || !rows.length" @click="preserve">保存候选草稿</button>
-        <button type="submit" :disabled="busy || !rows.some(row => row.selected)">确认所选候选入库</button>
+        <button v-if="!quick" type="submit" :disabled="busy || !rows.some(row => row.selected)">确认所选候选入库</button>
       </fieldset>
     </form>
   </template>

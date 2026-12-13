@@ -3,6 +3,7 @@ import { assignTag, itemsWithTags, listTags, mergeCustomTag, saveCustomTag, tagS
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft, importRawFile, matchKnowledge, parseRawFile } from '../src/data/organize'
+import { quickPrepare } from '../src/data/quick-prepare'
 import { parseCandidates } from '../src/data/ai'
 import { failPreparation, loadPreparation, savePreparation, startPreparation } from '../src/data/inbox-draft'
 import { exportBackup, restoreBackup } from '../src/data/backup'
@@ -144,4 +145,24 @@ it('只在读音和词义兼容时允许合并不同表记', async () => {
   expect(await confirmCandidates(second, [{ candidate, mergeId: itemId }], 'manual', database)).toEqual([itemId])
   expect(await database.knowledge.count()).toBe(1)
   expect(await database.table('encounters').where('itemId').equals(itemId).count()).toBe(2)
+})
+
+
+it('自动整理只带入单一词典候选，保留多读音、查词失败和未确认原文', async () => {
+  const raw = '学校\n人気\n調査\n学校'
+  const source = '学习'
+  const id = await capture(raw, source, database)
+  const result = await quickPrepare({ id, raw, source }, database, async expression => {
+    if (expression === '学校') return [['school', 'がっこう', ['school']]]
+    if (expression === '人気') return [['popular', 'にんき', ['popularity']], ['presence', 'ひとけ', ['sign of life']]]
+    throw new Error('词典分片不可用')
+  })
+  expect(result.dictionaryUnavailable).toBe(true)
+  expect(await database.knowledge.count()).toBe(0)
+  expect(await database.inbox.get(id)).toMatchObject({ raw, status: 'review' })
+  const stored = await loadPreparation(id, database)
+  expect(stored?.rows.map(row => row.candidate.expression)).toEqual(['学校', '人気', '調査'])
+  expect(stored?.rows[0].candidate).toMatchObject({ kana: 'がっこう', meanings: [{ en: 'school', dictionaryId: 'school' }] })
+  expect(stored?.rows[1].candidate).toMatchObject({ kana: null, meanings: [] })
+  expect(stored?.rows[2].candidate.meanings).toEqual([])
 })
