@@ -1,4 +1,5 @@
 import { gradeDictation, compareDictation } from './dictation'
+import { refreshAbilityStage } from './ability'
 import { db } from './db'
 import { normalized } from './organize'
 import { schedulePracticeRecall } from './study'
@@ -82,7 +83,7 @@ export function usesPracticeExamples(mode: PracticeMode) {
 }
 
 export async function recordPractice(itemId: string, mode: PracticeMode, response: string, database = db) {
-  return database.transaction('rw', ['knowledge', 'examples', 'exercises', 'attempts', 'mistakes', 'cards', 'reviews', 'settings'], async () => {
+  return database.transaction('rw', ['knowledge', 'examples', 'exercises', 'attempts', 'mistakes', 'cards', 'reviews', 'settings', 'usages'], async () => {
     const item = await database.knowledge.get(itemId)
     const question = item && makePractice(item, mode, usesPracticeExamples(mode) ? await practiceExamples(itemId, database) : [])
     if (!item || !question || !response.trim()) throw new Error('题目已更新或答案为空。')
@@ -103,6 +104,7 @@ export async function recordPractice(itemId: string, mode: PracticeMode, respons
     const nextReview = correct !== null && ['zhRecall', 'jaRecall', 'cloze', 'grammarCloze'].includes(mode)
       ? await schedulePracticeRecall(itemId, correct, database, now)
       : undefined
+    if (correct !== null) await refreshAbilityStage(itemId, database)
     return { ...question, correct, differences, nextReview }
   })
 }

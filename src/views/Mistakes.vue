@@ -2,7 +2,7 @@
 import { ref, watchEffect } from 'vue'
 import { liveQuery } from 'dexie'
 import { db } from '../data/db'
-import { saveRetest, variantForMistake, type Variant } from '../data/retest'
+import { commonMistakeReasons, nextMistakeVariant, saveRetest, variantForMistake, type Variant } from '../data/retest'
 
 type Entry = { id: string; category: string; expression: string; answer: string; expected: string; due?: string; createdAt: string; retests: number; reason: string }
 const rows = ref<Entry[]>()
@@ -18,12 +18,52 @@ const category = ref('')
 const categories = ref<string[]>([])
 const hasNext = ref(false)
 const reasonMessage = ref('')
+const queueOpen = ref(false)
+const queued = ref<Awaited<ReturnType<typeof nextMistakeVariant>>>()
+const queueResponse = ref('')
+const queueStatus = ref('')
+const queueDone = ref(false)
+const reasons = ref<[string, number][]>([])
+let seen = new Set<string>()
+
+async function selectQueue(reset = false) {
+  if (busy.value) return
+  if (reset) seen = new Set<string>()
+  queueOpen.value = true
+  queueStatus.value = ''
+  queueResponse.value = ''
+  queueDone.value = false
+  queued.value = undefined
+  active.value = undefined
+  answer.value = ''
+  busy.value = true
+  try {
+    queued.value = await nextMistakeVariant(category.value, seen)
+    reasons.value = await commonMistakeReasons(category.value)
+    if (!queued.value) queueStatus.value = '最近的错题中没有可用的未完成变式。'
+  } catch { queueStatus.value = '无法读取专项复测队列。' }
+  finally { busy.value = false }
+}
+
+async function submitQueue() {
+  const current = queued.value
+  if (!current || busy.value || queueDone.value) return
+  busy.value = true
+  try {
+    const correct = await saveRetest(current.id, current.variant, queueResponse.value)
+    queueDone.value = true
+    seen.add(current.itemId)
+    queueStatus.value = (correct ? '正确。' : '有差异。') + ' 参考：' + current.variant.answer
+  } catch (error) { queueStatus.value = error instanceof Error ? error.message : '复测保存失败。' }
+  finally { busy.value = false }
+}
 
 function filter() {
   page.value = 0
   active.value = undefined
   answer.value = ''
   reasonMessage.value = ''
+  queueOpen.value = false
 }
 
 async function saveReason(id: string, event: SubmitEvent) {
@@ -36,6 +76,7 @@ async function saveReason(id: string, event: SubmitEvent) {
 
 async function open(id: string) {
   busy.value = true
+  queueOpen.value = false
   answer.value = ''
   response.value = ''
   try { active.value = { id, variant: await variantForMistake(id) } }
@@ -72,7 +113,7 @@ watchEffect(onCleanup => {
       const card = exercise && await db.table('cards').where('[itemId+mode]').equals([mistake.itemId, exercise.mode]).first()
       return {
         id: mistake.id, category: mistake.category, expression: item?.expression || '', answer: attempt?.response || '',
-        expected: exercise?.answers.join(' / ') || '', due: card?.due, createdAt: mistake.createdAt,
+        expected: exercise?.authored?.reference || exercise?.answers.join(' / ') || '', due: card?.due, createdAt: mistake.createdAt,
         retests: mistake.retestIds.length, reason: mistake.reason,
       }
     }))
@@ -93,15 +134,30 @@ watchEffect(onCleanup => {
 <template>
   <div class="page-heading"><h1>错题记录</h1><RouterLink to="/study">返回学习中心</RouterLink></div>
   <label v-if="categories.length" for="mistake-category">按错误类型查看</label>
-  <select v-if="categories.length" id="mistake-category" v-model="category" @change="filter">
+  <select v-if="categories.length" id="mistake-category" v-model="category" :disabled="busy" @change="filter">
     <option value="">全部错误</option><option v-for="label in categories" :key="label" :value="label">{{ label }}</option>
   </select>
   <p v-if="failed" role="alert">无法读取错题。</p>
   <p v-else-if="!rows">读取中…</p>
   <p v-else-if="!rows.length" class="panel">当前没有匹配的错题。</p>
   <template v-else>
+    <button class="secondary workflow" type="button" :disabled="busy" @click="selectQueue(true)">开始同类错题专项</button>
+    <section v-if="queueOpen" class="panel workflow">
+      <h2>错题专项复测</h2>
+      <ul v-if="reasons.length" aria-label="常见已记录错因">
+        <li v-for="[reason, count] in reasons" :key="reason">{{ reason }} · {{ count }} 次</li>
+      </ul>
+      <form v-if="queued" @submit.prevent="submitQueue">
+        <p lang="ja">{{ queued.variant.prompt }}</p>
+        <label>专项复测答案<input v-model="queueResponse" :disabled="busy || queueDone" lang="ja" required></label>
+        <button :disabled="busy || queueDone || !queueResponse.trim()">提交专项复测</button>
+      </form>
+      <p v-if="queueStatus" role="status">{{ queueStatus }}</p>
+      <button v-if="queueDone" class="secondary" :disabled="busy" type="button" @click="selectQueue()">下一道变式</button>
+      <button class="secondary" type="button" :disabled="busy" @click="queueOpen = false">关闭专项</button>
+    </section>
     <p class="muted">忘记的卡片按 FSRS 的重学时间回到队列。</p>
-    <article v-for="row in rows" :key="row.id" class="panel inbox-row">
+    <article v-for="row in queueOpen ? [] : rows" :key="row.id" class="panel inbox-row">
       <div class="metadata"><span>{{ row.category }}</span><time :datetime="row.createdAt">{{ new Date(row.createdAt).toLocaleString() }}</time></div>
       <template v-if="active?.id !== row.id || !active.variant || answer">
         <h2 lang="ja">{{ row.expression }}</h2>
@@ -130,7 +186,7 @@ watchEffect(onCleanup => {
       </template>
     </article>
   </template>
-  <nav v-if="page || hasNext" class="pager" aria-label="错题分页">
+  <nav v-if="!queueOpen && (page || hasNext)" class="pager" aria-label="错题分页">
     <button type="button" class="secondary" :disabled="!page" @click="page--; active = undefined">上一页</button>
     <span>第 {{ page + 1 }} 页</span>
     <button type="button" class="secondary" :disabled="!hasNext" @click="page++; active = undefined">下一页</button>

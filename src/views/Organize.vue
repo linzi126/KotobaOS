@@ -2,11 +2,13 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { db } from '../data/db'
-import { confirmCandidates, draft, kinds, taxonomy, type Candidate } from '../data/organize'
+import { confirmCandidates, draft, kinds, normalized, taxonomy, type Candidate } from '../data/organize'
 import { makePrompt, parseCandidates } from '../data/ai'
 import { lookupDictionary, segmentJapanese, type DictionaryEntry } from '../data/dictionary'
 import { analyzeJapanese } from '../data/morphology'
-import { loadPreparation, savePreparation } from '../data/inbox-draft'
+import { failPreparation, loadPreparation, savePreparation, startPreparation } from '../data/inbox-draft'
+import { listTags } from '../data/tags'
+import { tagDimensions } from '../data/taxonomy'
 import type { Inbox, KnowledgeItem } from '../data/model'
 
 const route = useRoute()
@@ -19,7 +21,7 @@ const input = ref('')
 const busy = ref(false)
 const message = ref('')
 const provenance = ref<'local' | 'ai'>('local')
-const knownLabels = new Set(taxonomy.flatMap(tag => [tag.label, ...tag.aliases]))
+const availableTags = ref(taxonomy)
 const ai = ref(false)
 
 async function lookup(row: DraftRow) {
@@ -49,7 +51,10 @@ function useDictionary(row: DraftRow, entry: DictionaryEntry) {
 }
 
 async function setRows(candidates: Candidate[], surfaces: (string | undefined)[] = []) {
-  rows.value = candidates.map((candidate, index) => ({ candidate, surface: surfaces[index], selected: true, mergeId: '', matches: [], dictionary: [], dictionaryMessage: '' }))
+  const names = new Map(availableTags.value.flatMap(tag => [tag.label, ...tag.aliases].map(label => [normalized(label), tag.label])))
+  rows.value = candidates.map((candidate, index) => ({ candidate: {
+    ...candidate, tags: [...new Set(candidate.tags.map(label => names.get(normalized(label)) || label))],
+  }, surface: surfaces[index], selected: true, mergeId: '', matches: [], dictionary: [], dictionaryMessage: '' }))
   await Promise.all(rows.value.map(lookup))
 }
 
@@ -58,6 +63,7 @@ watch(() => route.params.id, async id => {
   message.value = ''
   provenance.value = 'local'
   try {
+    availableTags.value = await listTags()
     entry.value = await db.inbox.get(String(id))
     if (entry.value && entry.value.status !== 'filed') {
       const { raw, id, source } = entry.value
@@ -121,20 +127,30 @@ async function analyze() {
   const { raw, id, source } = entry.value
   busy.value = true
   message.value = '正在加载本地形态词典并分析原文…'
+  let token: string | undefined
   try {
+    token = await startPreparation(id)
     const results = await analyzeJapanese(raw)
-    if (entry.value?.id !== id) return
-    if (!results.length) {
-      message.value = '没有找到可用的实词候选。'
+    if (entry.value?.id !== id || !results.length) {
+      await failPreparation(id, token)
+      if (entry.value?.id === id) message.value = '没有找到可用的实词候选。'
       return
     }
-    provenance.value = 'local'
-    await setRows(results.map(result => ({
+    const candidates = results.map(result => ({
       ...draft(result.lemma, id, source), kana: result.kana || null,
-    })), results.map(result => result.surface))
+    }))
+    const surfaces = results.map(result => result.surface)
+    await savePreparation(id, {
+      provenance: 'local',
+      rows: candidates.map((candidate, index) => ({ candidate, surface: surfaces[index], selected: true, mergeId: '' })),
+    }, db, token)
+    if (entry.value?.id !== id) return
+    provenance.value = 'local'
+    await setRows(candidates, surfaces)
     message.value = '已生成原形候选，请核对读音和词义后入库。'
   } catch (error) {
-    message.value = error instanceof Error ? error.message : '形态分析失败，可继续使用基础分词。'
+    if (token) await failPreparation(id, token).catch(() => undefined)
+    if (entry.value?.id === id) message.value = error instanceof Error ? error.message : '形态分析失败，可继续使用基础分词。'
   } finally { busy.value = false }
 }
 
@@ -153,8 +169,9 @@ async function save() {
   busy.value = true
   message.value = ''
   try {
-    await confirmCandidates(entry.value.id, rows.value.filter(row => row.selected), provenance.value)
-    await router.push('/library')
+    const id = entry.value.id
+    await confirmCandidates(id, rows.value.filter(row => row.selected), provenance.value)
+    if (route.params.id === id) await router.push('/library')
   } catch (error) { message.value = error instanceof Error ? error.message : '入库失败，原文已保留。' }
   finally { busy.value = false }
 }
@@ -219,9 +236,15 @@ async function save() {
           <button class="secondary" type="button" @click="row.candidate.meanings.push({ zh: '', ja: '', qualifier: '' })">添加释义</button>
           <fieldset class="tag-picker">
             <legend>多维标签</legend>
-            <label v-for="tag in taxonomy" :key="tag.id" class="check"><input v-model="row.candidate.tags" type="checkbox" :value="tag.label"> {{ tag.label }}</label>
+            <details v-for="(name, dimension) in tagDimensions" :key="dimension">
+              <summary>{{ name }}</summary>
+              <label v-for="tag in availableTags.filter(value => value.dimension === dimension)" :key="tag.id" class="check">
+                <input v-model="row.candidate.tags" type="checkbox" :value="tag.label"> {{ tag.label }}
+                <small v-if="row.candidate.tagConfidence?.[tag.label]" class="muted">（规则建议）</small>
+              </label>
+            </details>
           </fieldset>
-          <p v-if="row.candidate.tags.some(tag => !knownLabels.has(tag))" class="muted">未匹配到标准标签的建议不会入库。</p>
+          <p v-if="row.candidate.tags.some(tag => !availableTags.some(available => available.label === tag))" class="muted">未匹配到标准标签的建议不会入库。</p>
           <ul v-if="row.candidate.examples.length"><li v-for="(example, n) in row.candidate.examples" :key="n"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</li></ul>
           <label v-if="row.matches.length">发现同形表达，请确认是否同义
             <select v-model="row.mergeId">

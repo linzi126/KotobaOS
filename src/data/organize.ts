@@ -2,6 +2,8 @@ import Papa from 'papaparse'
 import { db } from './db'
 import { createStudyCards } from './study-card'
 import { preparationId } from './inbox-draft'
+import { suggestTags, taxonomy, type Tag } from './taxonomy'
+export { taxonomy, type Tag } from './taxonomy'
 import { kind, knowledgeSchema, type KnowledgeItem } from './model'
 
 export const kinds: Record<KnowledgeItem['kind'], string> = {
@@ -9,28 +11,12 @@ export const kinds: Record<KnowledgeItem['kind'], string> = {
   collocation: '固定搭配', honorific: '敬语', expression: '自然表达', context: '完整语境',
 }
 
-export type Tag = { id: string; dimension: string; label: string; parentId: string | null; aliases: string[] }
-
-export const taxonomy: Tag[] = [
-  { id: 'scene:daily', dimension: 'scene', label: '日常生活', parentId: null, aliases: [] },
-  { id: 'scene:restaurant', dimension: 'scene', label: '餐厅', parentId: 'scene:daily', aliases: ['居酒屋'] },
-  { id: 'scene:work', dimension: 'scene', label: '职场办公', parentId: null, aliases: ['职场', '工作'] },
-  { id: 'scene:meeting', dimension: 'scene', label: '商务会议', parentId: 'scene:work', aliases: ['会议'] },
-  { id: 'scene:mail', dimension: 'scene', label: '商务邮件', parentId: 'scene:work', aliases: ['邮件'] },
-  { id: 'scene:medical', dimension: 'scene', label: '医院', parentId: 'scene:daily', aliases: ['就医'] },
-  { id: 'domain:it', dimension: 'domain', label: 'IT', parentId: null, aliases: ['信息技术'] },
-  { id: 'domain:ops', dimension: 'domain', label: '系统运维', parentId: 'domain:it', aliases: ['运维'] },
-  { id: 'domain:food', dimension: 'domain', label: '美食', parentId: null, aliases: [] },
-  { id: 'register:polite', dimension: 'register', label: '敬语', parentId: null, aliases: ['礼貌表达'] },
-  { id: 'structure:grammar', dimension: 'structure', label: '语法', parentId: null, aliases: [] },
-]
-
 type Meaning = { zh: string; ja: string; qualifier: string; en?: string; dictionaryId?: string }
 type Example = { ja: string; zh: string }
 export type Candidate = {
   inboxId: string; expression: string; kind: KnowledgeItem['kind']; kana: string | null
   meanings: Meaning[]; tags: string[]; examples: Example[]; collocations?: string[]
-  synonyms?: string[]; usage?: string
+  synonyms?: string[]; usage?: string; tagConfidence?: Record<string, number>
 }
 
 const grammar = /^[～〜~]|(?:にほかならない|ざるを得ない|と相まって|にかかわらず|を余儀なくされる)$/u
@@ -45,20 +31,9 @@ export function draft(raw: string, inboxId: string, source: string): Candidate {
   const expression = raw.trim().normalize('NFC')
   const type = grammar.test(expression) ? 'grammar' : honorific.test(expression) ? 'honorific'
     : /[。！？]/u.test(expression) ? 'context' : /[\s、]/u.test(expression) ? 'phrase' : 'word'
-  const signals = expression + ' ' + source
-  const tags = new Set<string>()
-  if (/切り戻|障害対応|デプロイ|サーバ|運维/u.test(signals)) {
-    tags.add('IT'); tags.add('系统运维'); tags.add('职场办公')
-  }
-  if (/お通し|居酒屋|ご注文|お会計|餐厅/u.test(signals)) {
-    tags.add('日常生活'); tags.add('餐厅'); tags.add('美食')
-  }
-  if (/会議|会议/u.test(signals)) { tags.add('职场办公'); tags.add('商务会议') }
-  if (/メール|邮件/u.test(signals)) { tags.add('职场办公'); tags.add('商务邮件') }
-  if (/病院|診察|就医/u.test(signals)) { tags.add('日常生活'); tags.add('医院') }
-  if (type === 'grammar') tags.add('语法')
-  if (type === 'honorific') tags.add('敬语')
-  return { inboxId, expression, kind: type, kana: kanaPattern.test(expression) ? normalized(expression) : null, meanings: [], tags: [...tags], examples: [] }
+  const tagConfidence = suggestTags(expression, source, type)
+  return { inboxId, expression, kind: type, kana: kanaPattern.test(expression) ? normalized(expression) : null,
+    meanings: [], tags: Object.keys(tagConfidence), examples: [], tagConfidence }
 }
 
 type RawEntry = { raw: string; source: string }
@@ -176,7 +151,7 @@ export async function confirmCandidates(inboxId: string, selections: Selection[]
         await ensureTag(tag)
         const links = database.table('knowledgeTags')
         if (!await links.where('[itemId+tagId]').equals([itemId, tag.id]).filter(row => row.meaningId === null).first()) {
-          await links.add({ id: crypto.randomUUID(), itemId, tagId: tag.id, meaningId: null, confirmed: true, confidence: null })
+          await links.add({ id: crypto.randomUUID(), itemId, tagId: tag.id, meaningId: null, confirmed: true, confidence: provenance === 'local' ? candidate.tagConfidence?.[label] ?? null : null })
         }
       }
       savedIds.push(itemId)

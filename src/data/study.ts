@@ -1,5 +1,6 @@
 import { fsrs, FSRSVersion, Rating, type Grade } from 'ts-fsrs'
 import { z } from 'zod'
+import { refreshAbilityStage } from './ability'
 import { db } from './db'
 import { gradeDictation } from './dictation'
 export { gradeDictation } from './dictation'
@@ -81,13 +82,22 @@ function startOfDay(now: Date) {
 }
 
 export async function getPlan(mode: StudyMode, minutes: number, database = db, now = new Date()) {
-  const [due, today, counts] = await Promise.all([
+  const since = new Date(now.getTime() - 14 * 86400_000).toISOString()
+  const [due, today, counts, preferences, attempts] = await Promise.all([
     dueCards(database, mode, now).count(),
     database.table('reviews').where('createdAt').between(startOfDay(now), now.toISOString(), true, true).count(),
     Promise.all([1, 2, 3].map(state => cardsByState(database, mode, state, now).count())),
+    database.table('settings').get('study-preferences'),
+    database.table('attempts').where('createdAt').between(since, now.toISOString(), true, true)
+      .reverse().filter(row => typeof row.correct === 'boolean').limit(40).toArray(),
   ])
   const backlog = counts.reduce((count, value) => count + value, 0)
-  return { due, today, budget: Math.max(1, Math.floor(minutes * (mode === 'dictation' ? 1 : 2))), newLimit: backlog >= 20 ? 0 : backlog >= 10 ? 3 : 8 }
+  const configuredLimit = preferences?.value?.newItems
+  const personalLimit = Number.isInteger(configuredLimit) && configuredLimit >= 0 && configuredLimit <= 50 ? configuredLimit : 8
+  const accuracy = attempts.length >= 5 ? attempts.filter(row => row.correct).length / attempts.length : null
+  const accuracyLimit = accuracy !== null && accuracy < .7 ? Math.floor(personalLimit / 2) : personalLimit
+  const newLimit = Math.min(accuracyLimit, backlog >= 20 ? 0 : backlog >= 10 ? 3 : personalLimit)
+  return { due, today, budget: Math.max(1, Math.floor(minutes * (mode === 'dictation' ? 1 : 2))), newLimit, accuracy }
 }
 
 export async function nextCard(mode: StudyMode, database = db, now = new Date(), newLimit = 8) {
@@ -110,9 +120,19 @@ export async function nextCard(mode: StudyMode, database = db, now = new Date(),
   const queue = await Promise.all([1, 2, 3].map(state => cardsByState(database, mode, state, now).filter(available).first()))
   const scheduled = queue.filter((card): card is StudyCard => Boolean(card)).sort((a, b) => a.due.localeCompare(b.due))[0]
   const fresh = !scheduled && newlyReviewed < newLimit
-    ? await cardsByState(database, mode, 0, now).filter(available).first()
-    : undefined
-  const card = scheduled || fresh
+    ? await cardsByState(database, mode, 0, now).filter(available).limit(24).toArray()
+    : []
+  const candidates = await database.knowledge.bulkGet(fresh.map(card => card.itemId))
+  let preferred: StudyCard | undefined
+  let encounters = -1
+  fresh.forEach((card, index) => {
+    const item = candidates[index]
+    if (item && item.encounters > encounters) {
+      preferred = card
+      encounters = item.encounters
+    }
+  })
+  const card = scheduled || preferred
   if (!card) return
   const item = await database.knowledge.get(card.itemId)
   if (item) return { card, item }
@@ -179,7 +199,7 @@ export async function commitReview(card: StudyCard, input: {
   if (!grades.includes(input.rating) || input.retention < 0.7 || input.retention > 0.97 || !Number.isFinite(input.retention)) {
     throw new Error('复习评分或目标保持率无效。')
   }
-  return database.transaction('rw', ['knowledge', 'cards', 'reviews', 'exercises', 'attempts', 'mistakes', 'sessions'], async () => {
+  return database.transaction('rw', ['knowledge', 'cards', 'reviews', 'exercises', 'attempts', 'mistakes', 'sessions', 'usages'], async () => {
     const cards = database.table<StudyCard>('cards')
     const current = await cards.get(card.id)
     const item = await database.knowledge.get(card.itemId)
@@ -216,6 +236,7 @@ export async function commitReview(card: StudyCard, input: {
       completed = 1 + await readStudyRound(mode, input.minutes, database)
       await saveRoundState(mode, roundSchema.parse({ minutes: input.minutes, completed }), now, database)
     }
+    await refreshAbilityStage(item.id, database)
     return { rating, correct, due, completed }
   })
 }

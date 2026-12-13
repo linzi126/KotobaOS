@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { capture, KotobaDB } from '../src/data/db'
 import { confirmCandidates, draft, importRawFile, parseRawFile } from '../src/data/organize'
 import { parseCandidates } from '../src/data/ai'
-import { loadPreparation, savePreparation } from '../src/data/inbox-draft'
+import { failPreparation, loadPreparation, savePreparation, startPreparation } from '../src/data/inbox-draft'
 import { exportBackup, restoreBackup } from '../src/data/backup'
 
 let database: KotobaDB
@@ -72,7 +72,9 @@ describe('原文整理与入库', () => {
   })
 
   it('严格校验 AI 结构和原文引用', () => {
-    const value = { schemaVersion: 1, items: [draft('にほかならない', 'a', '')] }
+    const value = { schemaVersion: 1, items: [{
+      inboxId: 'a', expression: 'にほかならない', kind: 'grammar', kana: null, meanings: [], tags: [], examples: [],
+    }] }
     expect(parseCandidates(JSON.stringify(value), 'a')).toHaveLength(1)
     expect(() => parseCandidates(JSON.stringify(value), 'other')).toThrow('关联')
     expect(() => parseCandidates(JSON.stringify({ ...value, extra: true }), 'a')).toThrow('无效')
@@ -98,4 +100,31 @@ it('自定义分层标签支持词义关联与事务合并', async () => {
   expect(await database.table('tags').get(child)).toMatchObject({ parentId: 'scene:restaurant' })
   expect(await database.table('tags').get('scene:restaurant')).toMatchObject({ aliases: expect.arrayContaining(['餐前小菜']) })
   expect(await database.table('knowledgeTags').where('meaningId').equals(meaning.id).toArray()).toEqual(expect.arrayContaining([expect.objectContaining({ tagId: 'scene:restaurant', confirmed: true })]))
+})
+
+
+it('分析状态关联单次处理，失败时保留已保存草稿', async () => {
+  const id = await capture('納期を守る', '', database)
+  const stale = await startPreparation(id, database)
+  const current = await startPreparation(id, database)
+  await failPreparation(id, stale, database)
+  expect((await database.inbox.get(id))?.status).toBe('processing')
+  await failPreparation(id, current, database)
+  expect((await database.inbox.get(id))?.status).toBe('failed')
+  const token = await startPreparation(id, database)
+  await savePreparation(id, { provenance: 'local', rows: [{ candidate: draft('納期', id, ''), selected: true, mergeId: '' }] }, database, token)
+  await failPreparation(id, await startPreparation(id, database), database)
+  expect((await database.inbox.get(id))?.status).toBe('review')
+  expect((await loadPreparation(id, database))?.rows[0].candidate.expression).toBe('納期')
+})
+
+
+it('自动标签记录规则置信度并保持人工确认', async () => {
+  const id = await capture('住民票を提出する', 'Yahooニュース', database)
+  const candidate = draft('住民票を提出する', id, 'Yahooニュース')
+  expect(candidate.tags).toEqual(expect.arrayContaining(['行政手续', 'Yahoo新闻']))
+  const [itemId] = await confirmCandidates(id, [{ candidate }], 'local', database)
+  const links = await database.table('knowledgeTags').where('itemId').equals(itemId).toArray()
+  expect(links).toEqual(expect.arrayContaining([expect.objectContaining({ tagId: 'scene:government', confidence: .7, confirmed: true })]))
+  expect(candidate.tags).not.toContain('高频')
 })

@@ -12,9 +12,14 @@ export const inboxSchema = z.strictObject({
   id, raw: text.min(1), source: text, status: inboxStatus, createdAt: date, updatedAt: date,
 })
 
+export const rubyPart = z.strictObject({ text: text.min(1), reading: text })
+const textAnnotation = z.strictObject({ text: text.min(1), parts: z.array(rubyPart).min(1) })
+  .refine(value => value.parts.map(part => part.text).join('') === value.text, { message: '注音分段与原文不一致' })
+export type RubyPart = z.infer<typeof rubyPart>
+
 export const knowledgeSchema = z.strictObject({
   id, kind, expression: text.trim().min(1), original: text, kana: text,
-  ruby: z.array(z.strictObject({ text, reading: text })),
+  ruby: z.array(z.strictObject({ text, reading: text })), annotations: z.array(textAnnotation).optional(),
   zh: text, ja: text, en: text.optional(), partOfSpeech: text, collocations: list, synonyms: list, antonyms: list,
   restrictions: list, scenes: list, register: text, source: text, context: text, notes: text,
   favorite: z.boolean(), stage: z.number().int().min(0).max(5), encounters: z.number().int().min(0),
@@ -37,7 +42,12 @@ const cards = z.strictObject({
   schedulerVersion: text.min(1),
   state: z.record(z.string(), z.json()),
 })
-const exercise = z.strictObject({ ...timed, mode: text, prompt: text, answers: list, explanation: text })
+export const authoredExercise = z.strictObject({
+  format: z.enum(['choice', 'order', 'text']),
+  options: z.array(text.min(1)).max(20),
+  reference: text,
+})
+const exercise = z.strictObject({ ...timed, mode: text, prompt: text, answers: list, explanation: text, authored: authoredExercise.optional() })
 const attempt = z.strictObject({
   ...timed, exerciseId: id, response: text, correct: z.boolean().nullable(),
   hints: z.number().int().min(0),

@@ -1,4 +1,8 @@
 import 'fake-indexeddb/auto'
+import { abilityEvidence } from '../src/data/ability'
+import { createExercise, submitExercise } from '../src/data/authored-practice'
+import { saveRuby } from '../src/data/ruby'
+import { commonMistakeReasons, nextMistakeVariant, saveRetest } from '../src/data/retest'
 import { Rating } from 'ts-fsrs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { exportBackup, restoreBackup } from '../src/data/backup'
@@ -126,4 +130,69 @@ describe('专项练习', () => {
     expect(await db.table('reviews').count()).toBe(1)
   })
 
+})
+
+
+it('按有证据的维度更新阶段，失败会降级，缺少测试维度保持未评估', async () => {
+  const itemId = await add('納期', 'のうき', '交期')
+  expect((await abilityEvidence(itemId, db)).stage).toBe(0)
+  await recordPractice(itemId, 'kana', 'のうき', db)
+  expect((await db.knowledge.get(itemId))?.stage).toBe(1)
+  await recordPractice(itemId, 'kana', 'のうき', db)
+  expect((await db.knowledge.get(itemId))?.stage).toBe(2)
+  expect((await abilityEvidence(itemId, db)).rows.find(row => row.key === 'speaking')?.recent).toEqual([])
+  await new Promise(resolve => setTimeout(resolve, 5))
+  await recordPractice(itemId, 'kana', 'きげん', db)
+  expect((await db.knowledge.get(itemId))?.stage).toBe(0)
+})
+
+
+it('自编语序题拒绝不完整片段，错误记录及模板可备份', async () => {
+  const itemId = await add('確認', 'かくにん')
+  const id = await createExercise({ itemId, mode: 'ordering', prompt: '排列确认交期的表达',
+    options: ['納期を', '確認', 'します。'], answers: [], explanation: '宾语在动词之前。' }, db)
+  await expect(submitExercise(id, ['確認', 'します。'], db)).rejects.toThrow('完整')
+  expect((await submitExercise(id, ['確認', '納期を', 'します。'], db)).correct).toBe(false)
+  expect((await submitExercise(id, ['納期を', '確認', 'します。'], db)).correct).toBe(true)
+  expect(await db.table('mistakes').count()).toBe(1)
+  expect((await exportBackup(db)).tables.exercises[0].authored).toMatchObject({ format: 'order', reference: '納期を確認します。' })
+})
+
+it('学习计划按真实错题下调新卡目标，并优先提示频繁遇见的词', async () => {
+  await add('資料', 'しりょう')
+  const itemId = await add('納期', 'のうき')
+  await db.knowledge.update(itemId, { encounters: 7 })
+  expect((await nextCard('recall', db, future))?.card.itemId).toBe(itemId)
+  await db.table('settings').put({ id: 'study-preferences', value: { newItems: 10 } })
+  for (let index = 0; index < 5; index++) await recordPractice(itemId, 'kana', 'きげん', db)
+  expect(await getPlan('recall', 5, db, new Date())).toMatchObject({ newLimit: 5, accuracy: 0 })
+})
+
+
+it('词条与例句注音可恢复，拒绝与原文不一致的分段', async () => {
+  const itemId = await add('納期', 'のうき')
+  await saveRuby(itemId, '納期', [{ text: '納期', reading: 'ノウキ' }], db)
+  await expect(saveRuby(itemId, '納期を守る。', [{ text: '期限', reading: 'きげん' }], db)).rejects.toThrow('完整保留')
+  await saveRuby(itemId, '納期を守る。', [{ text: '納期', reading: 'のうき' }, { text: 'を守る。', reading: '' }], db)
+  const restored = new KotobaDB('test-ruby-restore')
+  try {
+    await restoreBackup(await exportBackup(db), restored)
+    expect(await restored.knowledge.get(itemId)).toMatchObject({
+      kana: 'のうき', annotations: [{ text: '納期を守る。', parts: [{ text: '納期', reading: 'のうき' }, { text: 'を守る。', reading: '' }] }],
+    })
+  } finally { await restored.delete() }
+})
+
+
+it('同类错题队列按词条去重，成功复测后停止重复推荐', async () => {
+  const itemId = await add('納期', 'のうき', '交期')
+  await recordPractice(itemId, 'zhRecall', '資料', db)
+  const original = await db.table('mistakes').where('itemId').equals(itemId).first()
+  await db.table('mistakes').update(original.id, { reason: '记混释义' })
+  expect(await commonMistakeReasons('主动回忆失败', db)).toEqual([['记混释义', 1]])
+  const next = (await nextMistakeVariant('主动回忆失败', new Set(), db))!
+  expect(next.itemId).toBe(itemId)
+  expect(next.variant.prompt).toBe('のうき')
+  expect(await saveRetest(next.id, next.variant, '納期', db)).toBe(true)
+  expect(await nextMistakeVariant('主动回忆失败', new Set(), db)).toBeUndefined()
 })

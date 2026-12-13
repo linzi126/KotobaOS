@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { liveQuery } from 'dexie'
 import { db } from '../data/db'
 import { importRawFile, parseRawFile } from '../data/organize'
+import { makeBatchPrompt, parseBatchCandidates, saveBatchCandidates } from '../data/ai'
+import type { Candidate } from '../data/organize'
 import type { Inbox } from '../data/model'
 
 const page = ref(0)
@@ -15,6 +17,41 @@ const status: Record<Inbox['status'], string> = {
 const pending = ref<{ name: string; entries: Awaited<ReturnType<typeof parseRawFile>> }>()
 const message = ref('')
 const importing = ref(false)
+
+const chosen = ref<Inbox[]>([])
+const batchOpen = ref(false)
+const aiJson = ref('')
+const batchMessage = ref('')
+const preview = ref<Map<string, Candidate[]>>()
+const prompt = computed(() => chosen.value.length ? makeBatchPrompt(chosen.value) : '')
+
+function toggle(entry: Inbox) {
+  if (chosen.value.some(row => row.id === entry.id)) chosen.value = chosen.value.filter(row => row.id !== entry.id)
+  else if (chosen.value.length < 20) chosen.value = [...chosen.value, entry]
+  preview.value = undefined
+  batchMessage.value = ''
+}
+
+function previewBatch() {
+  preview.value = undefined
+  batchMessage.value = ''
+  try { preview.value = parseBatchCandidates(aiJson.value, chosen.value.map(row => row.id)) }
+  catch (error) { batchMessage.value = error instanceof Error ? error.message : '候选无效。' }
+}
+
+async function saveBatch() {
+  if (!preview.value || importing.value) return
+  importing.value = true
+  try {
+    const count = preview.value.size
+    await saveBatchCandidates(preview.value)
+    chosen.value = []
+    aiJson.value = ''
+    preview.value = undefined
+    batchMessage.value = '已保存 ' + count + ' 条待确认草稿。'
+  } catch (error) { batchMessage.value = error instanceof Error ? error.message : '草稿保存失败。' }
+  finally { importing.value = false }
+}
 
 async function previewFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -71,6 +108,25 @@ watchEffect(onCleanup => {
     </template>
     <p v-if="message" role="status">{{ message }}</p>
   </details>
+  <details class="panel workflow" @toggle="batchOpen = ($event.currentTarget as HTMLDetailsElement).open">
+    <summary>批量 AI 整理</summary>
+    <p>勾选最多 20 条待整理或失败的原文。请只复制允许发送给外部工具的内容。</p>
+    <p>已选 {{ chosen.length }} / 20 条</p>
+    <template v-if="chosen.length">
+      <label>批量整理提示词<textarea :value="prompt" readonly rows="5" /></label>
+      <label>批量候选 JSON<textarea v-model="aiJson" rows="5" :disabled="importing" @input="preview = undefined" /></label>
+      <button type="button" :disabled="importing || !aiJson.trim()" @click="previewBatch">预览批量候选</button>
+    </template>
+    <template v-if="preview">
+      <ul>
+        <li v-for="entry in chosen" :key="entry.id"><span class="raw-text" lang="ja">{{ entry.raw }}</span>
+          <ul><li v-for="(candidate, index) in preview.get(entry.id)" :key="index" lang="ja">{{ candidate.expression }}</li></ul>
+        </li>
+      </ul>
+      <button type="button" :disabled="importing" @click="saveBatch">保存为待确认草稿</button>
+    </template>
+    <p v-if="batchMessage" role="status">{{ batchMessage }}</p>
+  </details>
   <p v-if="failed" role="alert">无法读取收件箱。</p>
   <p v-else-if="!result">读取中…</p>
   <p v-else-if="!result.total" class="panel inbox-row">收件箱为空。可先保存一条日语内容。</p>
@@ -79,6 +135,10 @@ watchEffect(onCleanup => {
       <div class="metadata"><span>{{ status[entry.status] }}</span><time :datetime="entry.createdAt">{{ new Date(entry.createdAt).toLocaleString() }}</time></div>
       <p lang="ja" class="raw-text">{{ entry.raw }}</p>
       <p v-if="entry.source" class="muted">{{ entry.source }}</p>
+      <label v-if="batchOpen && ['pending', 'failed'].includes(entry.status)" class="check">
+        <input type="checkbox" :checked="chosen.some(row => row.id === entry.id)"
+          :disabled="importing || (chosen.length >= 20 && !chosen.some(row => row.id === entry.id))" @change="toggle(entry)">加入 AI 批次
+      </label>
       <RouterLink v-if="entry.status !== 'filed'" :to="'/inbox/' + entry.id">整理这条原文</RouterLink>
     </article>
     <div v-if="result.total > pageSize" class="pager">

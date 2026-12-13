@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onScopeDispose, ref } from 'vue'
 import { liveQuery } from 'dexie'
+import { abilityTables, refreshAbilityStage } from '../data/ability'
 import { db } from '../data/db'
 import { tables } from '../data/model'
 
@@ -24,7 +25,7 @@ async function save() {
   saving.value = true
   message.value = ''
   try {
-    await db.transaction('rw', ['knowledge', 'usages'], async () => {
+    await db.transaction('rw', ['knowledge', ...abilityTables], async () => {
       if (!await db.knowledge.get(props.itemId)) throw new Error('知识点不存在。')
       await db.table('usages').add(tables.usages.parse({
         id: crypto.randomUUID(), itemId: props.itemId, createdAt: new Date().toISOString(),
@@ -32,6 +33,7 @@ async function save() {
         successful: successful.value === '' ? null : successful.value === 'yes',
         correction: correction.value.trim(), reflection: reflection.value.trim(),
       }))
+      await refreshAbilityStage(props.itemId)
     })
     expression.value = ''
     correction.value = ''

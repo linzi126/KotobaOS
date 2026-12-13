@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watchEffect } from 'vue'
+import { computed, onScopeDispose, ref, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { liveQuery } from 'dexie'
 import Papa from 'papaparse'
 import { db } from '../data/db'
+import { rubyFor, rubyMode as mode } from '../data/ruby'
+import ItemExercises from '../components/ItemExercises.vue'
+import ItemRelations from '../components/ItemRelations.vue'
+import AbilityDetails from '../components/AbilityDetails.vue'
+import RubyText from '../components/RubyText.vue'
+import RubyEditor from '../components/RubyEditor.vue'
 import { kinds, normalized, taxonomy } from '../data/organize'
 import { itemsWithTags, listTags, tagScope } from '../data/tags'
 import ItemTags from './ItemTags.vue'
@@ -10,6 +17,10 @@ import UsageJournal from './UsageJournal.vue'
 import type { KnowledgeItem } from '../data/model'
 
 const routeProps = defineProps<{ scene?: boolean }>()
+const route = useRoute()
+const router = useRouter()
+const linkedId = computed(() => typeof route.query.item === 'string' ? route.query.item : '')
+
 const query = ref('')
 const type = ref('')
 const tag = ref('')
@@ -17,7 +28,6 @@ const secondTag = ref('')
 const sort = ref<'updatedAt' | 'createdAt' | 'expression'>('updatedAt')
 const stage = ref('')
 const page = ref(0)
-const mode = ref('smart')
 const revealed = ref(new Set<string>())
 const rows = ref<KnowledgeItem[]>()
 const active = ref<KnowledgeItem>()
@@ -88,9 +98,14 @@ watchEffect(onCleanup => {
   const scoped = routeProps.scene
   const available = availableTags.value
   const weakIds = scoped && onlyWeak.value ? sceneCounts.value?.weak || new Set<string>() : undefined
+  const directId = linkedId.value
   const sortKey = sort.value
   const offset = page.value * pageSize
   const subscription = liveQuery(async () => {
+    if (directId) {
+      const item = await db.knowledge.get(directId)
+      return item ? [item] : []
+    }
     const tagMatches = await Promise.all(activeTags.map(id => itemsWithTags(scoped ? tagScope(id, available) : [id])))
     const matchingMeanings = new Set<string>()
     if (text) {
@@ -113,17 +128,29 @@ watchEffect(onCleanup => {
   onCleanup(() => subscription.unsubscribe())
 })
 
-async function show(item: KnowledgeItem) {
+async function show(item: KnowledgeItem, stillCurrent = () => true) {
   try {
     const detail = await Promise.all([
       db.table('meanings').where('itemId').equals(item.id).toArray(),
       db.table('examples').where('itemId').equals(item.id).toArray(),
       db.table('encounters').where('itemId').equals(item.id).reverse().limit(30).toArray(),
     ])
+    if (!stillCurrent()) return
     ;[meanings.value, examples.value, encounters.value] = detail
     active.value = item
   } catch { failure.value = '知识详情读取失败。' }
 }
+
+watch(linkedId, async (id, _, onCleanup) => {
+  if (!id) return
+  const marker = { current: true }
+  onCleanup(() => { marker.current = false })
+  active.value = undefined
+  try {
+    const item = await db.knowledge.get(id)
+    if (item && marker.current) await show(item, () => marker.current)
+  } catch { if (marker.current) failure.value = '关联知识读取失败。' }
+}, { immediate: true })
 
 async function csv() {
   try {
@@ -167,7 +194,10 @@ async function csv() {
     </label>
     <RouterLink v-if="tag" class="action-link" :to="{ path: '/practice', query: { tag, extraTag: secondTag || undefined } }">开始场景练习</RouterLink>
   </section>
-  <section class="panel workflow">
+  <div v-if="linkedId" class="page-actions">
+    <button class="secondary" type="button" @click="router.replace({ path: '/library' })">查看全部知识</button>
+  </div>
+  <section v-else class="panel workflow">
     <div class="form-grid">
       <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义" @input="page = 0"></label>
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
@@ -193,15 +223,31 @@ async function csv() {
       <button v-if="mode === 'test' && row.ruby.length" class="secondary" type="button" @click="revealed.has(row.id) ? revealed.delete(row.id) : revealed.add(row.id)">{{ revealed.has(row.id) ? '隐藏假名' : '显示假名' }}</button>
       <button type="button" class="secondary" @click="active?.id === row.id ? active = undefined : show(row)">{{ active?.id === row.id ? '收起详情' : '知识详情' }}</button>
       <div v-if="active?.id === row.id" class="workflow">
-        <p v-for="(meaning, index) in meanings" :key="index">{{ meaning.zh }} <span lang="ja">{{ meaning.ja }}</span> {{ meaning.qualifier }} <span v-if="meaning.en" lang="en">{{ meaning.en }}</span>
-          <a v-if="meaning.dictionaryId" href="./dictionary/NOTICE.txt" target="_blank" rel="noopener">JMdict</a>
-        </p>
-        <p v-for="(example, index) in examples" :key="index"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</p>
-        <p v-if="active.collocations.length" lang="ja">{{ active.collocations.join('、') }}</p>
-        <ItemTags :key="active.id" :item-id="active.id" :meanings="meanings" />
-        <UsageJournal :key="active.id" :item-id="active.id" />
+        <RubyEditor :item="active" :text="active.expression" @saved="active = $event" />
+        <div v-for="meaning in meanings" :key="meaning.id">
+          <p>{{ meaning.zh }} <RubyText v-if="meaning.ja" :text="meaning.ja" :parts="rubyFor(active, meaning.ja)" :stage="active.stage" />
+            {{ meaning.qualifier }} <span v-if="meaning.en" lang="en">{{ meaning.en }}</span>
+            <a v-if="meaning.dictionaryId" href="./dictionary/NOTICE.txt" target="_blank" rel="noopener">JMdict</a>
+          </p>
+          <RubyEditor v-if="meaning.ja" :item="active" :text="meaning.ja" @saved="active = $event" />
+        </div>
+        <div v-for="(example, index) in examples" :key="index">
+          <p><RubyText :text="example.ja" :parts="rubyFor(active, example.ja)" :stage="active.stage" /> {{ example.zh }}</p>
+          <RubyEditor :item="active" :text="example.ja" @saved="active = $event" />
+        </div>
+        <div v-for="(collocation, index) in active.collocations" :key="index">
+          <p><RubyText :text="collocation" :parts="rubyFor(active, collocation)" :stage="active.stage" /></p>
+          <RubyEditor :item="active" :text="collocation" @saved="active = $event" />
+        </div>
+        <ItemTags :key="'ItemTags-' + active.id" :item-id="active.id" :meanings="meanings" />
+        <ItemRelations :key="'ItemRelations-' + active.id" :item-id="active.id" />
+        <ItemExercises :key="'exercises-' + active.id" :item-id="active.id" />
+        <AbilityDetails :key="'AbilityDetails-' + active.id" :item-id="active.id" />
+        <UsageJournal :key="'UsageJournal-' + active.id" :item-id="active.id" />
         <h3>遇见记录</h3>
-        <div v-for="record in encounters" :key="record.id"><p class="raw-text" lang="ja">{{ record.context }}</p><p class="muted">{{ record.source }}</p></div>
+        <div v-for="record in encounters" :key="record.id" class="encounter-record"><p class="raw-text"><RubyText :text="record.context" :parts="rubyFor(active, record.context)" :stage="active.stage" /></p>
+          <RubyEditor :item="active" :text="record.context" @saved="active = $event" />
+          <p class="muted">{{ record.source }}</p></div>
       </div>
     </article>
     <div class="pager">

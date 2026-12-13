@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RubyText from '../components/RubyText.vue'
+import { rubyFor } from '../data/ruby'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
@@ -132,9 +134,13 @@ watch([mode, tag, extraTag], () => load(true), { immediate: true })
       <button :disabled="busy || !response.trim() || Boolean(result)">提交答案</button>
       <div v-if="result" class="notice" role="status">
         <p v-if="result.correct === null">作答已保存，可参考下方内容自评。</p>
-        <p v-else>{{ result.correct ? '回答正确' : '已记录到错题' }} · 参考答案 {{ result.answers.join(' / ') }}</p>
+        <p v-else>{{ result.correct ? '回答正确' : '已记录到错题' }} · 参考答案
+          <template v-for="(value, index) in result.answers" :key="value">
+            {{ index ? ' / ' : '' }}<RubyText v-if="item" :text="value" :parts="rubyFor(item, value)" :stage="item.stage" /><template v-else>{{ value }}</template>
+          </template>
+        </p>
         <p v-if="result.nextReview" class="muted">下次复习 {{ new Date(result.nextReview).toLocaleString() }}</p>
-        <p v-if="result.reference" class="raw-text">{{ result.reference }}</p>
+        <p v-if="result.reference && item" class="raw-text"><RubyText :text="result.reference" :parts="rubyFor(item, result.reference)" :stage="item.stage" /></p>
         <ul v-if="result.differences?.some(change => change.kind !== 'same')" aria-label="逐字差异">
           <li v-for="(change, index) in result.differences.filter(part => part.kind !== 'same')" :key="index">
             {{ change.kind === 'missing' ? '漏写 ' + change.expected : change.kind === 'extra' ? '多写 ' + change.actual : '写错 ' + change.actual + ' → ' + change.expected }}

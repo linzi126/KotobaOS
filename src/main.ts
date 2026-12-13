@@ -17,6 +17,7 @@ const router = createRouter({
     { path: '/scenes', component: () => import('./views/Library.vue'), props: { scene: true } },
     { path: '/study', component: () => import('./views/Study.vue') },
     { path: '/practice', component: () => import('./views/Practice.vue') },
+    { path: '/exercise/:id', component: () => import('./views/CustomPractice.vue') },
     { path: '/analytics', component: () => import('./views/Analytics.vue') },
     { path: '/mistakes', component: () => import('./views/Mistakes.vue') },
     { path: '/backup', component: Backup },

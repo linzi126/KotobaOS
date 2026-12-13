@@ -56,8 +56,31 @@ async function tokenize(text: string) {
   })
 }
 
-export function analyzeJapanese(text: string) {
-  const next = queue.then(() => tokenize(text)).then(morphologyCandidates)
+function tokenizeInOrder(text: string) {
+  const next = queue.then(() => tokenize(text))
   queue = next.catch(() => undefined)
   return next
+}
+
+export function analyzeJapanese(text: string) {
+  return tokenizeInOrder(text).then(morphologyCandidates)
+}
+
+export async function suggestRuby(text: string) {
+  const parts: { text: string; reading: string }[] = []
+  let offset = 0
+  for (const token of await tokenizeInOrder(text)) {
+    const surface = token.surface_form
+    if (!surface) continue
+    const start = text.indexOf(surface, offset)
+    if (start < 0) return [{ text, reading: '' }]
+    if (start > offset) parts.push({ text: text.slice(offset, start), reading: '' })
+    const reading = /\p{Script=Han}/u.test(surface) && token.reading && token.reading !== '*'
+      ? normalized(token.reading)
+      : ''
+    parts.push({ text: surface, reading })
+    offset = start + surface.length
+  }
+  if (offset < text.length) parts.push({ text: text.slice(offset), reading: '' })
+  return parts
 }

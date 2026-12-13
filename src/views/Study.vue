@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RubyText from '../components/RubyText.vue'
+import { rubyFor } from '../data/ruby'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Rating, type Grade } from 'ts-fsrs'
@@ -11,6 +13,7 @@ const router = useRouter()
 const mode = ref<StudyMode>('recall')
 const minutes = ref(30)
 const retention = ref(90)
+const newItems = ref(8)
 const speed = ref(1)
 const loop = ref(false)
 const playing = ref(false)
@@ -68,7 +71,7 @@ async function load(resume = false) {
 }
 
 async function saveSettings() {
-  await db.table('settings').put({ id: 'study-preferences', value: { minutes: minutes.value, retention: retention.value, mode: mode.value } })
+  await db.table('settings').put({ id: 'study-preferences', value: { minutes: minutes.value, retention: retention.value, newItems: newItems.value, mode: mode.value } })
 }
 
 async function changeMode() {
@@ -186,6 +189,7 @@ onMounted(async () => {
     const prefs = (await db.table('settings').get('study-preferences'))?.value
     if (Number.isInteger(prefs?.minutes) && prefs.minutes >= 1 && prefs.minutes <= 90) minutes.value = prefs.minutes
     if (Number.isInteger(prefs?.retention) && prefs.retention >= 70 && prefs.retention <= 97) retention.value = prefs.retention
+    if (Number.isInteger(prefs?.newItems) && prefs.newItems >= 0 && prefs.newItems <= 50) newItems.value = prefs.newItems
     if (prefs?.mode === 'recall' || prefs?.mode === 'dictation') mode.value = prefs.mode
     await load(true)
   } catch { message.value = '读取学习设置失败。' }
@@ -204,9 +208,12 @@ onUnmounted(() => {
       <label>训练模式<select aria-label="训练模式" v-model="mode" :disabled="busy" @change="changeMode"><option value="recall">主动回忆</option><option value="dictation">日语听写</option></select></label>
       <label>可用时间（分钟）<input v-model.number="minutes" type="number" min="1" max="90" list="study-durations" :disabled="busy" @change="minutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 90 ? minutes : 30; changeMode()"></label>
       <datalist id="study-durations"><option value="5"></option><option value="15"></option><option value="30"></option></datalist>
+      <label>每日新知识目标<input v-model.number="newItems" type="number" min="0" max="50" :disabled="busy"
+        @change="newItems = Number.isInteger(newItems) && newItems >= 0 && newItems <= 50 ? newItems : 8; changeMode()"></label>
       <label>目标保持率 (%)<input v-model.number="retention" type="number" min="70" max="97" :disabled="busy" @change="retention = Number.isInteger(retention) && retention >= 70 && retention <= 97 ? retention : 90; changeMode()"></label>
     </div>
     <p v-if="plan" class="muted">此模式到期 {{ plan.due }} 张 · 今日已复习 {{ plan.today }} 次 · 本次完成 {{ completed }} / {{ plan.budget }} 张 · 每日新知识上限 {{ plan.newLimit }} 条</p>
+    <p v-if="plan && plan.accuracy !== null" class="muted">近期客观题正确率 {{ Math.round(plan.accuracy * 100) }}%</p>
   </section>
   <p v-if="message" class="notice" role="status">{{ message }}</p>
   <button v-if="plan" type="button" class="secondary workflow" :disabled="busy" @click="pause">暂停并返回</button>
@@ -243,7 +250,7 @@ onUnmounted(() => {
           </template>
         </li>
       </ul>
-      <p lang="ja"><strong>{{ task.item.expression }}</strong> {{ task.item.kana }}</p>
+      <p><strong><RubyText :text="task.item.expression" :parts="rubyFor(task.item, task.item.expression)" :stage="task.item.stage" /></strong></p>
       <p>{{ gloss || task.item.restrictions.join(' · ') || '释义待补充，可按自己的上下文回忆用法。' }}</p>
       <div v-if="mode === 'dictation' && !dictationCorrect">
         <button type="button" :disabled="busy" @click="grade(Rating.Again)">记录错题</button>
