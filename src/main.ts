@@ -25,6 +25,7 @@ const router = createRouter({
     { path: '/analytics', component: () => import('./views/Analytics.vue') },
     { path: '/mistakes', component: () => import('./views/Mistakes.vue') },
     { path: '/backup', component: Backup },
+    { path: '/updates', component: () => import('./views/UpdateCenter.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

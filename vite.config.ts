@@ -13,7 +13,10 @@ function buildVersion() {
 
 export default defineConfig({
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(buildVersion()) },
+  define: {
+    __APP_VERSION__: JSON.stringify(buildVersion()),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     vue(),
     VitePWA({

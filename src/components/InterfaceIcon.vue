@@ -15,6 +15,7 @@ const paths = {
   close: 'm6 6 12 12M18 6 6 18',
   retry: 'M3 12a9 9 0 1 1 2.6 6.4M3 12V5m0 7h7',
   plus: 'M12 5v14M5 12h14',
+  update: 'M20 11a8 8 0 0 0-14.3-4.9L4 8m0-4v4h4m-4 5a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4',
 } as const
 
 defineProps<{ name: keyof typeof paths }>()
