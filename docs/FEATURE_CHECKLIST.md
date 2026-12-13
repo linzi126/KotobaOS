@@ -77,6 +77,7 @@
 - [x] GitHub Pages 正式发布，页面及构建资源可访问。
 - [x] 回到前台和每小时检查新版本，离开应用且无未保存输入时后台自动更新，升级后显示更新要点。证据：`app-update.test.ts`、`app-update.spec.ts`。
 - [x] “更多”中的版本更新页：版本号、构建与检查时间、手动检查、立即更新和自动更新开关（默认打开）。证据：`app-update.test.ts`、`update-center.spec.ts`。
+- [x] 只开着早期版本页面时，新版 Service Worker 直接接管，避免设备卡在旧版；新版页面仍等待确认。证据：`pwa-legacy.spec.ts`、`pwa-upgrade.spec.ts`。
 - [ ] 正式站点的完整独立端到端验收。已在正式站点的 390px Chromium 隔离会话验证入库、跨表记全文查询与排序入口，详见 [测试记录](TEST_PLAN.md)。
 
 ## P1 · 进阶应用

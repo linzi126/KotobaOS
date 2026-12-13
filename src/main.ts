@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { rememberVersion } from './pwa'
+import { clearChunkReloadFlag, reloadForMissingChunk, rememberVersion } from './pwa'
 import App from './App.vue'
 import Home from './views/Home.vue'
 import Backup from './views/Backup.vue'
@@ -29,6 +29,14 @@ const router = createRouter({
     { path: '/updates', component: () => import('./views/UpdateCenter.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+router.onError((error, to) => {
+  if (/dynamically imported module|Importing a module script failed|Failed to fetch/i.test(String(error?.message ?? error))) reloadForMissingChunk(to.fullPath)
+})
+router.isReady().then(() => window.setTimeout(clearChunkReloadFlag, 10_000))
+window.addEventListener('vite:preloadError', event => {
+  if (reloadForMissingChunk()) event.preventDefault()
 })
 
 createApp(App).use(createPinia()).use(router).mount('#app')
