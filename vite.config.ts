@@ -38,10 +38,17 @@ export default defineConfig({
       workbox: {
         navigateFallback: 'index.html',
         importScripts: ['sw-legacy.js'],
+        // 首次安装后立即接管页面，第一次下载的离线朗读引擎就能进入缓存。更新仍需用户确认。
+        clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json'],
-        globIgnores: ['morphology/**'],
-        navigateFallbackDenylist: [/\/morphology\//],
+        globIgnores: ['morphology/**', 'tts/**', 'assets/piper.worker-*.js'],
+        navigateFallbackDenylist: [/\/morphology\//, /\/tts\//],
         runtimeCaching: [{
+          // 离线日语引擎与声音模型（约 120 MB）：首次使用时下载，之后从缓存读取。
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/(?:assets\/(?:piper\.worker-[^/]+\.js|[^/]+\.wasm)|tts\/[^/]+\/[^/]+\.onnx(?:\.json)?)$/.test(url.pathname),
+          handler: 'CacheFirst',
+          options: { cacheName: 'kotoba-tts-engine', expiration: { maxEntries: 6 }, cacheableResponse: { statuses: [200] } },
+        }, {
           urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/morphology\/0\.1\.2\/(?:kuromoji\.js|dict\/[^/]+\.dat\.gz\.bin)$/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'kotoba-morphology-0.1.2', cacheableResponse: { statuses: [200] } },
