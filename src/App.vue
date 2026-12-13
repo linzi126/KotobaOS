@@ -11,6 +11,7 @@
           <InterfaceIcon :name="item.icon" /><span>{{ item.label }}</span>
         </RouterLink>
       </nav>
+      <RouterLink class="version-link" to="/updates"><InterfaceIcon name="update" /><span>版本更新</span></RouterLink>
       <button class="theme-switch" type="button" @click="cycleTheme">
         <InterfaceIcon name="sun" /><span>主题 · {{ themeLabels[theme] }}</span>
       </button>
@@ -73,6 +74,7 @@ const mobileTabs = [navigation[0], navigation[1], navigation[2], navigation[4]]
 const moreLinks = [navigation[3], navigation[5], navigation[6],
   { to: '/practice', label: '专项练习', icon: 'study' },
   { to: '/mistakes', label: '错题', icon: 'retry' },
+  { to: '/updates', label: '版本更新', icon: 'update' },
 ] as const
 const currentTab = computed(() => {
   const path = route.path
