@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test'
+import { knowledgeSearchFields, searchGrams } from '../../src/data/search-keys'
 
 test('50,000 条知识的分页、筛选、到期队列及备份往返', async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000)
   await page.goto('/')
   await expect(page.getByText('待整理', { exact: true })).toBeVisible()
-  const seedMs = await page.evaluate(async () => {
+  const grams = Array.from({ length: 50_000 }, (_, index) => searchGrams({
+    expression: '試験語' + index, zh: index === 1 ? '唯一命中词' : '测试词',
+  }, knowledgeSearchFields))
+  const seedMs = await page.evaluate(async grams => {
     const started = performance.now()
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('kotoba-os')
@@ -29,7 +33,8 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
             const itemId = 'perf-' + String(index).padStart(5, '0')
             tx.objectStore('knowledge').add({
               ...itemBase, id: itemId, expression: '試験語' + index, createdAt, updatedAt: createdAt,
-              zh: index === 1 ? '唯一命中词' : '测试词',
+              zh: index === 1 ? '唯一命中词' : '测试词', searchGrams: grams[index],
+              encounters: index === 2 ? 8 : 1, stage: index === 3 ? 4 : 0,
             })
             tx.objectStore('cards').add({
               id: 'card-' + itemId, itemId, mode: 'recall', due, updatedAt: due, scheduler: 'fsrs', schedulerVersion: 'test',
@@ -44,9 +49,14 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
       }
       return Math.round(performance.now() - started)
     } finally { database.close() }
-  })
+  }, grams)
   await page.getByRole('link', { name: '知识库', exact: true }).click()
   await expect(page.locator('article')).toHaveCount(30, { timeout: 10_000 })
+  await page.getByLabel('排序', { exact: true }).selectOption('encounters')
+  await expect(page.locator('article h2').first()).toHaveText('試験語2')
+  await page.getByLabel('排序', { exact: true }).selectOption('stage')
+  await expect(page.locator('article h2').first()).toHaveText('試験語3')
+  await page.getByLabel('排序', { exact: true }).selectOption('updatedAt')
   const searchStart = Date.now()
   await page.getByLabel('搜索知识').fill('唯一命中词')
   await expect(page.locator('article')).toHaveCount(1, { timeout: 10_000 })
@@ -81,6 +91,10 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
     await other.getByRole('button', { name: '确认合并' }).click()
     await expect(other.getByText(/新增 100002 条/)).toBeVisible({ timeout: 60_000 })
     const restoreMs = Date.now() - restoreStart
+    await other.getByRole('link', { name: '知识库', exact: true }).click()
+    await other.getByLabel('搜索知识').fill('唯一命中词')
+    await expect(other.locator('article')).toHaveCount(1)
+    await expect(other.locator('article')).toContainText('試験語1')
     await other.getByRole('link', { name: '学习', exact: true }).click()
     await expect(other.getByText(/此模式到期 50000 张/)).toBeVisible()
     console.log(JSON.stringify({ seedMs, searchMs, filterMs, queueMs, exportMs, previewMs, restoreMs }))

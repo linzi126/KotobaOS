@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { liveQuery } from 'dexie'
 import Papa from 'papaparse'
 import { db } from '../data/db'
+import { directSearchLimit, libraryTextMatches } from '../data/library-search'
+import { includesText, knowledgeSearchFields } from '../data/search-keys'
 import { rubyFor, rubyMode as mode } from '../data/ruby'
 import ItemDeletion from '../components/ItemDeletion.vue'
 import ItemExercises from '../components/ItemExercises.vue'
@@ -35,7 +37,7 @@ const batchTag = ref('')
 const batchFavorite = ref('')
 const batchSaving = ref(false)
 const batchMessage = ref('')
-const sort = ref<'updatedAt' | 'createdAt' | 'expression'>('updatedAt')
+const sort = ref<'updatedAt' | 'createdAt' | 'expression' | 'encounters' | 'stage'>('updatedAt')
 const stage = ref('')
 const page = ref(0)
 const revealed = ref(new Set<string>())
@@ -144,21 +146,25 @@ watchEffect(onCleanup => {
       return item ? [item] : []
     }
     const tagMatches = await Promise.all(activeTags.map(id => itemsWithTags(scoped ? tagScope(id, available) : [id])))
-    const matchingMeanings = new Set<string>()
-    if (text) {
-      await db.table('meanings').each(row => {
-        if ([row.zh, row.ja, row.qualifier, row.en || ''].some(value => normalized(value).includes(text))) matchingMeanings.add(row.itemId)
-      })
-    }
-    const index = db.knowledge.orderBy(sortKey)
-    const records = sortKey === 'expression' ? index : index.reverse()
-    return records.filter(row => tagMatches.every(ids => ids.has(row.id))
+    const matches = text ? await libraryTextMatches(text) : undefined
+    const wordIds = matches?.wordIds
+    const matchesRow = (row: KnowledgeItem) => tagMatches.every(ids => ids.has(row.id))
       && (!favorites || row.favorite)
       && (!weakIds || weakIds.has(row.id))
       && (!activeType || row.kind === activeType)
       && (!activeStage || row.stage === Number(activeStage))
-      && (!text || matchingMeanings.has(row.id) || [row.expression, row.kana, row.zh, row.ja, row.en || '', row.original].some(value => normalized(value).includes(text))))
-      .offset(offset).limit(pageSize + 1).toArray()
+      && (!matches || matches.meaningIds.has(row.id) || (wordIds ? wordIds.has(row.id) : includesText(row, knowledgeSearchFields, text)))
+    const direction = sortKey === 'expression' ? 1 : -1
+    if (wordIds && matches && wordIds.size + matches.meaningIds.size <= directSearchLimit) {
+      const ids = [...new Set([...wordIds, ...matches.meaningIds])]
+      const candidates = (await db.knowledge.bulkGet(ids)).filter((row): row is KnowledgeItem =>
+        row !== undefined && row[sortKey] !== undefined && matchesRow(row))
+      candidates.sort((left, right) => direction * (indexedDB.cmp(left[sortKey], right[sortKey]) || indexedDB.cmp(left.id, right.id)))
+      return candidates.slice(offset, offset + pageSize + 1)
+    }
+    const index = db.knowledge.orderBy(sortKey)
+    const records = direction === 1 ? index : index.reverse()
+    return records.filter(matchesRow).offset(offset).limit(pageSize + 1).toArray()
   }).subscribe({
     next: value => { rows.value = value; failure.value = '' },
     error: () => { failure.value = '知识库读取失败。' },
@@ -247,7 +253,7 @@ async function csv() {
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
       <label>标签<select aria-label="标签" v-model="tag" @change="chooseScene(tag)"><option value="">全部</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
       <label>同时包含标签<select aria-label="同时包含标签" v-model="secondTag" @change="page = 0"><option value="">不限</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
-      <label>排序<select aria-label="排序" v-model="sort" @change="page = 0"><option value="updatedAt">最近更新</option><option value="createdAt">最近收录</option><option value="expression">日语表达</option></select></label>
+      <label>排序<select aria-label="排序" v-model="sort" @change="page = 0"><option value="updatedAt">最近更新</option><option value="createdAt">最近收录</option><option value="expression">日语表达</option><option value="encounters">遇见次数</option><option value="stage">学习阶段</option></select></label>
       <label>学习阶段<select v-model="stage" @change="page = 0"><option value="">全部</option><option v-for="n in 6" :key="n" :value="String(n - 1)">L{{ n - 1 }}</option></select></label>
       <label>振假名<select aria-label="振假名" v-model="mode"><option value="full">全量</option><option value="smart">智能</option><option value="test">测试</option><option value="immersion">沉浸</option></select></label>
     </div>

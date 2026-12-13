@@ -62,9 +62,15 @@ export function parseBackup(value: unknown): Backup {
   return { ...file, tables: data }
 }
 
+function portableRow(name: TableName, row: Row) {
+  if (name !== 'knowledge' && name !== 'meanings') return row
+  const { searchGrams: _derived, ...data } = row
+  return data
+}
+
 export async function exportBackup(database = db): Promise<Backup> {
   return database.transaction('r', names, async () => {
-    const entries = await Promise.all(names.map(async name => [name, await database.table(name).toArray()]))
+    const entries = await Promise.all(names.map(async name => [name, (await database.table<Row>(name).toArray()).map(row => portableRow(name, row))]))
     return parseBackup({ format: 'kotoba-os', version: 1, exportedAt: new Date().toISOString(), tables: Object.fromEntries(entries) })
   })
 }
@@ -90,7 +96,7 @@ export async function restoreBackup(input: unknown, database: KotobaDB = db) {
         const additions = batch.filter((row, index) => {
           const current = existing[index]
           if (!current) return true
-          if (canonical(current) !== canonical(row)) throw new Error(name + ' 中有同 ID 的不同内容，合并已取消。')
+          if (canonical(portableRow(name, current)) !== canonical(row)) throw new Error(name + ' 中有同 ID 的不同内容，合并已取消。')
           identical++
           return false
         })
