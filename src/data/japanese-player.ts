@@ -2,7 +2,7 @@
 // 系统没有任何日语语音时默认使用离线引擎，不再把日语交给可能读成中文的系统默认引擎。
 import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { japaneseVoices, playbackFailedHelp, utteranceLang, voiceLabel } from './speech'
-import { offlineDiagnostics, offlineDownloadSize, offlineProgress, offlineState, prepareOffline, speakOffline, stopOffline, unlockAudio } from '../tts/offline-speech'
+import { checkEngineCache, engineCached, offlineDiagnostics, offlineDownloadSize, offlineProgress, offlineState, prepareOffline, speakOffline, stopOffline, unlockAudio } from '../tts/offline-speech'
 
 export const OFFLINE_VOICE = 'offline'
 export const SYSTEM_DEFAULT_VOICE = 'system'
@@ -35,12 +35,17 @@ export function useJapanesePlayer() {
   const offlineStatus = computed(() => {
     if (choice.value !== OFFLINE_VOICE) return ''
     if (offlineState.value === 'loading') {
+      if (engineCached()) return '正在从本机加载离线日语引擎（不耗流量）…'
       const percent = Math.round(offlineProgress.value * 100)
-      return '正在准备离线日语引擎…' + (percent > 0 ? percent + '%' : '') + '首次需下载约 ' + offlineDownloadSize + '，可能需要几分钟，请保持页面打开；之后断网也能朗读。'
+      return '正在下载离线日语引擎…' + (percent > 0 ? percent + '%' : '') + '仅首次需要约 ' + offlineDownloadSize + '，可能需要几分钟，请保持页面打开；之后从本机读取，不再耗流量。'
     }
     if (offlineState.value === 'error') return '离线日语引擎加载失败，请联网后重试。'
     return ''
   })
+
+  const usesOffline = computed(() => choice.value === OFFLINE_VOICE)
+  const choiceWarning = computed(() => choice.value === SYSTEM_DEFAULT_VOICE && !voices.value.length
+    ? '手机没有日语语音，“系统默认”可能读成中文或没有声音。建议改选“内置离线日语引擎”。' : '')
 
   function loadVoices() {
     voices.value = synthesis ? japaneseVoices(synthesis.getVoices()) : []
@@ -67,7 +72,8 @@ export function useJapanesePlayer() {
     const isCurrent = () => id === generation
     if (choice.value === OFFLINE_VOICE) {
       unlockAudio()
-      speakOffline(text, rate, () => { if (isCurrent()) handlers.onStart() }, isCurrent)
+      // 离线引擎固定用正常语速。
+      speakOffline(text, 1, () => { if (isCurrent()) handlers.onStart() }, isCurrent)
         .then(() => { if (isCurrent()) handlers.onEnd() })
         .catch(() => {
           if (!isCurrent()) return
@@ -96,6 +102,10 @@ export function useJapanesePlayer() {
 
   onMounted(() => {
     loadVoices()
+    // 引擎已缓存时提前从本机加载（不耗流量），点播放更快出声；未缓存时等用户点播放再下载。
+    void checkEngineCache().then(() => {
+      if (choice.value === OFFLINE_VOICE && engineCached()) void prepareOffline().catch(() => undefined)
+    })
     synthesis?.addEventListener('voiceschanged', loadVoices)
   })
   onScopeDispose(() => {
@@ -103,5 +113,5 @@ export function useJapanesePlayer() {
     synthesis?.removeEventListener('voiceschanged', loadVoices)
   })
 
-  return { voices, choice, options, offlineStatus, choose, playOnce, cancel, loadVoices }
+  return { voices, choice, options, offlineStatus, choiceWarning, usesOffline, choose, playOnce, cancel, loadVoices }
 }
