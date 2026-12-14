@@ -39,20 +39,51 @@
 - 用途：推测单词读音（`src/data/reading.ts`）。
 - 重建：`python scripts/build-dictionary.py <archive>`，脚本会校验 SHA-256。
 
-## 4. 查词索引与日语解释（`public/lookup/`）
+## 4. 查词：完整词表、中文意思与日语解释（`public/lookup/`）
 
-- 来源：
-  - 索引：上面的 JLPT 词库、LDream 词典和 JMdict 常用词合并而成。
-  - 日语解释和例句：日本語版ウィクショナリー（ja.wiktionary），经 kaikki.org（wiktextract）导出的 JSONL。许可 CC BY-SA 4.0，见 `public/lookup/NOTICE.txt`。
-- `index.json`（约 0.9 MB，预缓存）：27,176 行，每行 `[写法, 读音, 级别, 常用标记]`，按 JLPT 级别和常用度排序。级别 5–1 对应 N5–N1，0 为无级别。JLPT 词库里外来词的「读音」常是英文原词，这类读音已去掉。
-- `ja-00.json` … `ja-31.json`（约 3.4 MB，第一次查到时下载并缓存）：21,414 个词的 `[词性, 日语解释[], 例句[]]`。
-  - 去掉古语、废语、粗俗和成人义项，以及只写「〜を参照」的条目；词形变化指向原词。
-  - 每个词最多 4 条解释（每条不超过 90 字）、2 个例句（不超过 60 字）。
-- 用途（`src/data/lookup.ts`）：
-  - 收录页输入一行时模糊查询：完全一致、前缀、包含（两个字以上），平假名和片假名都能查；也能用中文反查 JLPT 词库。
-  - 查词详情合并 JLPT 中文意思、日语解释、例句和共用汉字的相关词；加入确认卡时日语解释写进备注。
-  - 词条页的「词语关联」。
-- 重建：`python -I scripts/build-lookup.py <jmdict-common.zip> <kaikki-ja.jsonl>`，脚本会校验 JMdict 的 SHA-256。
+### 来源
+
+| 来源 | 用途 | 许可 |
+| --- | --- | --- |
+| JMdict 完整版（jmdict-simplified 3.6.2，219,426 条，只用写法、读音和常用标记） | 完整词表 | CC BY-SA 4.0（EDRDG） |
+| 日本語版ウィクショナリー（kaikki.org / wiktextract，2026-12-13） | 日语解释、日语例句 | CC BY-SA 4.0 |
+| 中文维基词典的日语词条（「日语」「日語」两个分类，kaikki.org / wiktextract，2026-12-13） | 中文意思、带中文翻译的例句 | CC BY-SA 4.0 |
+| 日本語 WordNet 2.1（NICT、Francis Bond 等） | 维基词典没有日语解释时补上 | WordNet 许可，见 `public/lookup/WORDNET-LICENSE.txt` |
+| zhconv 1.4.3 附带的繁简对照表 | 生成时把繁体中文转成简体，不随应用发布 | MIT |
+
+署名和修改说明见 `public/lookup/NOTICE.txt`。
+
+### 文件
+
+| 文件 | 内容 | 大小 | 何时下载 |
+| --- | --- | --- | --- |
+| `index.json` | 常用词 27,197 行 `[写法, 读音, 级别, 常用标记]`，按 JLPT 级别和常用度排序。级别 5–1 对应 N5–N1。 | 0.9 MB | 预缓存 |
+| `full-00.json` … `full-63.json` | JMdict 其余写法 263,637 个 `[写法, 读音]`，按规范化后的第一个字分桶（写法、读音各放一次） | 共 15 MB，每个 67–670 KB | 查到哪个桶下载哪个 |
+| `word-000.json` … `word-255.json` | 109,276 个词的 `[词性, 日语解释[], 日语例句[], 解释来源, 中文意思[], [日语例句, 中文翻译][]]` | 共 16 MB，每个 54–76 KB | 同上 |
+
+- 日语解释：97,158 个词，其中 74,305 个来自维基词典，22,853 个来自日本語 WordNet（`解释来源` 为 `n`，由英文 WordNet 翻译而来，界面会提示可能生硬）。
+- 中文意思：50,226 个词。维基词典「日语」分类多为词典式文本（`会計【かいけい】 名 1. 会计… 2. 算账…`），脚本取出词性、编号义项和「日语短语 / 中文」例句。
+- 每个词最多 4 条日语解释（每条不超过 90 字）、5 条中文意思（每条不超过 60 字）、2 个例句；去掉古语、废语、粗俗和成人义项，以及只写「〜を参照」的条目。
+- 分桶用 31 进制哈希（与 `src/data/lookup.ts` 的 `bucketOf` 相同）。
+- JLPT 词库里外来词的「读音」常是英文原词（route、computer），这类读音不进词表、也不显示。
+
+### 查询规则（`src/data/lookup.ts`）
+
+- 收录页输入一行时：先在常用词表里找完全一致、开头一致、包含（两个字以上）；不够 12 个时再查完整词表里同一开头的词（只找完全一致和开头一致）。平假名和片假名都能查；也能用中文反查 JLPT 词库。
+- 详情里的中文意思：JLPT 词库 / JLPT 词典核对过的优先；只有自动匹配的（「仅供参考」）或没有时，用中文维基词典的前三个义项。其余维基词典义项另外列出。
+- 自动整理和「加入确认卡」用同样的规则填中文意思；日语解释的前两条写进备注；没有例句时用带中文翻译的例句。
+- 词条页的「词语关联」只用常用词表。
+
+### 重建
+
+```
+python -I scripts/build-lookup.py <jmdict-eng-3.6.2+20261208010459.json.zip> <ja.wiktionary jsonl> \
+    <zh.wiktionary 日语 jsonl> <zh.wiktionary 日語 jsonl> <wnja-2.1.xml> <zh2hans.json>
+```
+
+脚本校验每个输入文件的 SHA-256（见脚本里的 `SOURCES`），约 45 秒。`zh2hans.json` 是 zhconv 1.4.3 源码包里 `zhcdict.json` 的 `zh2Hans` 部分。
+
+文件名不带哈希。改数据格式时，同时改文件名和 `vite.config.ts` 里的缓存名，旧缓存在 `src/main.ts` 启动时删除。
 
 ## 5. Kuromoji 分词（`public/morphology/`）
 

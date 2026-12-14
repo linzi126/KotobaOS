@@ -2,7 +2,7 @@
 // 结果只是草稿，用户确认后才写入词库。词典查不到的，可以复制提示词交给 AI 聊天补全（见 chat-ai.ts）。
 import { guessScenes } from './auto-scene'
 import { lookupJlpt } from './jlpt'
-import { definitionNote, lookupJa } from './lookup'
+import { definitionNote, lookupWord, zhMeaning } from './lookup'
 import { appendLines, cleanText, emptyForm, findSame, guessKind, parseBatch, type FormValue } from './entries'
 import { suggestReading } from './reading'
 import type { Entry, Scene } from './schema'
@@ -39,13 +39,17 @@ export async function prepareOne(line: { text: string; meaning: string }, option
     value.example = jlpt.example
     value.exampleMeaning = jlpt.exampleMeaning
     value.note = jlpt.note
-    if (!jlpt.checked && !line.meaning) notes.push('中文意思为词典自动匹配，仅供参考。')
   }
-  // 日语解释（日本語版ウィクショナリー）写进备注；没有例句时用它的例句。
-  const ja = value.kind === 'sentence' ? undefined : await lookupJa(text).catch(() => undefined)
-  if (ja) {
-    value.note = appendLines(value.note, definitionNote(ja.definitions))
-    if (!value.example && ja.examples[0]) value.example = ja.examples[0]
+  // 维基词典：中文意思（JLPT 词典没有、或只有自动匹配的时候用）、日语解释（写进备注）和例句。
+  const word = value.kind === 'sentence' ? undefined : await lookupWord(text).catch(() => undefined)
+  const wikiMeaning = !line.meaning && word?.zh.length && (!jlpt?.meaning || !jlpt.checked)
+  if (wikiMeaning) value.meaning = zhMeaning(word.zh)
+  else if (jlpt && !jlpt.checked && !line.meaning) notes.push('中文意思为词典自动匹配，仅供参考。')
+  if (word) {
+    value.note = appendLines(value.note, definitionNote(word.definitions))
+    const example = word.zhExamples[0]
+    if (!value.example && example) { value.example = example.ja; value.exampleMeaning = example.zh }
+    if (!value.example && word.examples[0]) value.example = word.examples[0]
   }
 
   return {

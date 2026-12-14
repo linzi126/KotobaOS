@@ -1,6 +1,6 @@
-// 离线词典查询：输入时模糊搜索（写法、读音、中文意思），详情合并 JLPT 词库、JLPT 中文词典和日语解释。
-// 数据见 public/lookup/NOTICE.txt。全部在本机完成，不联网查询。
-import { dictionaryBucket } from './dictionary'
+// 离线词典查询：输入时模糊搜索（写法、读音、中文意思），详情合并 JLPT 词库、JLPT 中文词典、
+// 维基词典（日语解释、中文意思）和日本語 WordNet。数据见 public/lookup/NOTICE.txt 和 docs/DICTIONARY.md。
+// 数据文件随网页发布，用到时下载并缓存；查询全部在本机完成。
 import { deckNote, jlptLevels, loadLevel, lookupDeck, type DeckWord } from './jlpt-deck'
 import { lookupJlpt } from './jlpt'
 import { normalized } from './search-keys'
@@ -8,11 +8,16 @@ import { normalized } from './search-keys'
 /** [写法, 读音, 级别 5..1（N5..N1，0 未知）, 标记（c = 常用）] */
 export type IndexRow = [word: string, reading: string, level: number, flag: string]
 export type Hit = { word: string; reading: string; level: string; meaning?: string; score: number }
-export type JaEntry = { pos: string; definitions: string[]; examples: string[] }
+/** 一个词的解释：日语解释（w = 维基词典，n = 日本語 WordNet）、中文意思（中文维基词典）和例句。 */
+export type WordEntry = {
+  pos: string; definitions: string[]; examples: string[]; source: '' | 'w' | 'n'
+  zh: string[]; zhExamples: { ja: string; zh: string }[]
+}
 export type LookupDetail = {
   word: string; reading: string; level: string; pos: string
-  meaning: string; meaningChecked: boolean; note: string
-  definitions: string[]
+  meaning: string; meaningChecked: boolean; meaningSource: string; note: string
+  zh: string[]
+  definitions: string[]; definitionSource: '' | 'w' | 'n'
   examples: { ja: string; zh: string }[]
 }
 
@@ -76,57 +81,108 @@ export function searchPrepared(data: Prepared, query: string, deck: DeckWord[] =
   return hits.slice(0, limit)
 }
 
+/** 和 scripts/build-lookup.py 的 bucket() 相同。 */
+export function bucketOf(key: string, buckets: number) {
+  let hash = 0
+  for (const char of key) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) >>> 0
+  return hash % buckets
+}
+
+const files = new Map<string, Promise<unknown>>()
+function loadFile<T>(name: string): Promise<T> {
+  let request = files.get(name)
+  if (!request) {
+    request = fetch(base() + name).then(response => {
+      if (!response.ok) throw new Error('词典数据暂时打不开，请检查网络后重试。')
+      return response.json()
+    }).catch(error => { files.delete(name); throw error })
+    files.set(name, request)
+  }
+  return request as Promise<T>
+}
+
+type FullRow = [word: string, reading?: string]
+/** 完整词表（JMdict 其余写法）：只找完全一致（0 分）和开头一致（1 分）。 */
+export function searchFull(rows: FullRow[], key: string, limit = 20): Hit[] {
+  const hits: Hit[] = []
+  for (const score of [0, 1]) {
+    for (const [word, reading = ''] of rows) {
+      if (hits.length >= limit) break
+      const w = normalized(word)
+      const r = normalized(reading)
+      const exact = w === key || r === key
+      const prefix = w.startsWith(key) || (r !== '' && r.startsWith(key))
+      if (score === 0 ? exact : prefix && !exact) hits.push({ word, reading, level: '', score })
+    }
+  }
+  return hits
+}
+
 let deckWords: Promise<DeckWord[]> | undefined
 function allDeckWords() {
   deckWords ??= Promise.all(jlptLevels.map(loadLevel)).then(levels => levels.flat()).catch(error => { deckWords = undefined; throw error })
   return deckWords
 }
 
+/** 先查常用词表；不够时再查完整词表里同一个开头的词（完全一致的排在常用词的开头一致之前）。 */
 export async function searchWords(query: string, limit = 20) {
   const [data, deck] = await Promise.all([loadIndex(), allDeckWords().catch(() => [] as DeckWord[])])
-  return searchPrepared(data, query, han.test(query) || !kana.test(query) ? deck : [], limit)
+  const hits = searchPrepared(data, query, han.test(query) || !kana.test(query) ? deck : [], limit)
+  const key = normalized(query.trim())
+  if (!key || hits.length >= limit || !(kana.test(key) || han.test(key))) return hits
+  const rows = await loadFile<FullRow[]>('full-' + String(bucketOf(key.slice(0, 1), 64)).padStart(2, '0') + '.json').catch(() => [] as FullRow[])
+  const seen = new Set(hits.map(hit => hit.word + '|' + hit.reading))
+  const more = searchFull(rows, key, limit).filter(hit => !seen.has(hit.word + '|' + hit.reading))
+  return [...hits, ...more].sort((a, b) => a.score - b.score).slice(0, limit)
 }
 
-const jaBuckets = new Map<number, Promise<Record<string, [string, string[], string[]]>>>()
+type WordRow = [pos: string, definitions: string[], examples: string[], source: '' | 'w' | 'n', zh: string[], zhExamples: [string, string][]]
 
-/** 日语解释（ja.wiktionary）。 */
-export async function lookupJa(word: string): Promise<JaEntry | undefined> {
+/** 一个词的日语解释和中文意思。 */
+export async function lookupWord(word: string): Promise<WordEntry | undefined> {
   const key = normalized(word)
   if (!key || key.length > 40) return undefined
-  const bucket = dictionaryBucket(key)
-  let request = jaBuckets.get(bucket)
-  if (!request) {
-    request = fetch(base() + 'ja-' + String(bucket).padStart(2, '0') + '.json').then(response => {
-      if (!response.ok) throw new Error('日语解释暂时打不开。')
-      return response.json() as Promise<Record<string, [string, string[], string[]]>>
-    }).catch(error => { jaBuckets.delete(bucket); throw error })
-    jaBuckets.set(bucket, request)
+  const data = await loadFile<Record<string, WordRow>>('word-' + String(bucketOf(key, 256)).padStart(3, '0') + '.json')
+  const row = data[key]
+  return row && {
+    pos: row[0], definitions: row[1], examples: row[2], source: row[3],
+    zh: row[4], zhExamples: row[5].map(([ja, zh]) => ({ ja, zh })),
   }
-  const row = (await request)[key]
-  return row && { pos: row[0], definitions: row[1], examples: row[2] }
 }
+
+/** 维基词典的中文意思写进「中文意思」时用：最多三个义项。 */
+export function zhMeaning(zh: string[]) { return zh.slice(0, 3).join('；') }
 
 /** 合并各个来源，得到一个词的完整信息。 */
 export async function lookupDetail(word: string, reading = ''): Promise<LookupDetail> {
-  const [deck, jlpt, ja] = await Promise.all([
+  const [deck, jlpt, entry] = await Promise.all([
     lookupDeck(word).catch(() => undefined),
     lookupJlpt(word).catch(() => undefined),
-    lookupJa(word).catch(() => undefined),
+    lookupWord(word).catch(() => undefined),
   ])
   const examples: { ja: string; zh: string }[] = []
+  const add = (ja: string, zh: string) => { if (ja && !examples.some(item => item.ja === ja)) examples.push({ ja, zh }) }
   const example = deck?.example || jlpt?.example
-  if (example) examples.push({ ja: example, zh: deck?.example ? deck.exampleMeaning : jlpt?.exampleMeaning ?? '' })
-  for (const text of ja?.examples ?? []) if (!examples.some(item => item.ja === text)) examples.push({ ja: text, zh: '' })
+  if (example) add(example, deck?.example ? deck.exampleMeaning : jlpt?.exampleMeaning ?? '')
+  for (const item of entry?.zhExamples ?? []) add(item.ja, item.zh)
+  for (const text of entry?.examples ?? []) add(text, '')
+  // JLPT 词典核对过的中文最可靠；自动匹配的不如维基词典的人工释义。
+  const zh = entry?.zh ?? []
+  const useWiki = Boolean(zh.length) && (!jlpt?.meaning || !jlpt.checked)
   return {
     word,
-    reading: reading || deck?.reading || jlpt?.reading || '',
+    // JLPT 词库里外来词的「读音」是英文原词，不当读音显示。
+    reading: [reading, deck?.reading, jlpt?.reading].find(item => item && kana.test(item)) ?? '',
     level: deck?.level || jlpt?.level || '',
-    pos: deck?.pos || ja?.pos || '',
-    meaning: jlpt?.meaning ?? '',
-    meaningChecked: jlpt?.checked ?? true,
+    pos: deck?.pos || entry?.pos || '',
+    meaning: useWiki ? zhMeaning(zh) : jlpt?.meaning ?? '',
+    meaningChecked: useWiki || (jlpt?.checked ?? true),
+    meaningSource: useWiki ? '中文维基词典' : jlpt?.meaning ? (deck ? 'JLPT 词库' : 'JLPT 词典') : '',
     note: deck ? deckNote(deck) : jlpt?.note ?? '',
-    definitions: ja?.definitions ?? [],
-    examples,
+    zh,
+    definitions: entry?.definitions ?? [],
+    definitionSource: entry?.source ?? '',
+    examples: examples.slice(0, 4),
   }
 }
 

@@ -41,6 +41,8 @@ window.addEventListener('vite:preloadError', event => {
 async function boot() {
   try {
     clearStoredApiKey()
+    // 旧版日语解释的缓存（ja-XX.json）已换成 word-XXX.json。
+    void globalThis.caches?.delete('kotoba-lookup-ja-20261213').catch(() => undefined)
     await loadPreferences()
     await ensureDefaultScenes()
     const { dropEnglish } = await import('./data/entries')

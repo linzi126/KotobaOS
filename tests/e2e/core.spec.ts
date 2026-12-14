@@ -376,7 +376,7 @@ test('离线词典：收录时模糊查询，看中文意思、日语解释和�
   const sheet = page.getByRole('dialog', { name: '会計 词条详情' })
   await expect(sheet.getByRole('heading', { name: '中文意思' })).toBeVisible()
   await expect(sheet.getByRole('heading', { name: '日语解释' })).toBeVisible()
-  await expect(sheet.locator('.defs li').first()).toContainText('支払')
+  await expect(sheet.locator('ol.defs[lang="ja"] li').first()).toContainText('支払')
   await expect(sheet.getByText('かいけい', { exact: true })).toBeVisible()
   await sheet.getByRole('button', { name: '＋ 加入确认卡' }).click()
   await expect(sheet).toHaveCount(0)
@@ -389,6 +389,16 @@ test('离线词典：收录时模糊查询，看中文意思、日语解释和�
   await page.getByLabel(/输入日语/).fill('结账')
   await expect(dict.getByRole('button', { name: '查看 会計', exact: true })).toBeVisible()
   await expect(dict.getByRole('button', { name: '查看 会計', exact: true })).toContainText('✓')
+
+  // 不常用的词：查完整词表，中文意思来自中文维基词典，加入后自动填上中文意思。
+  await page.getByLabel(/输入日语/).fill('杞憂')
+  await dict.getByRole('button', { name: '查看 杞憂', exact: true }).click()
+  const rare = page.getByRole('dialog', { name: '杞憂 词条详情' })
+  await expect(rare.getByText('中文维基词典')).toBeVisible()
+  await expect(rare.getByText(/无根据的恐惧/)).toBeVisible()
+  await expect(rare.locator('ol.defs[lang="ja"]')).toContainText('心配')
+  await rare.getByRole('button', { name: '＋ 加入确认卡' }).click()
+  await expect(page.getByRole('article', { name: '待确认：杞憂' })).toContainText('无根据的恐惧')
 
   // 词条页：词语关联，点未收录的词回到收录页查词典。
   await page.goto('/#/library')

@@ -1,11 +1,21 @@
 public/lookup/ —— 收录页「词典查询」离线数据
 
-由 scripts/build-lookup.py 生成：
-- index.json：可搜索词表（写法、读音、JLPT 级别、常用标记）。写法与读音来自
-  JMdict 常用词（jmdict-simplified 3.6.2+20261208010459，Copyright EDRDG，CC BY-SA 4.0，
-  https://www.edrdg.org/edrdg/licence.html），以及本应用的 JLPT 词库与 JLPT 中文词典（各自的许可见
-  public/jlpt-deck/NOTICE.txt、public/jlpt/NOTICE.txt）。不含英文义项。
-- ja-00.json … ja-31.json：日语解释和例句，来自日本語版ウィクショナリー（https://ja.wiktionary.org），
-  经 kaikki.org / wiktextract 提取（2026-12-13 数据），CC BY-SA 4.0（全文见同目录 CC-BY-SA-4.0.txt）。
-  修改：只保留每个词最多 4 条释义（每条最多 90 字）和 2 条不带出处的短例句；去掉古语、俗语和成人内容的义项。
-本数据以 CC BY-SA 4.0 发布。EDRDG 与 Wiktionary 不为本应用背书。
+由 scripts/build-lookup.py 生成（2026-12-14），各来源及修改如下。
+
+1. 词表（index.json、full-00.json … full-63.json）
+   写法与读音来自 JMdict（jmdict-simplified 3.6.2+20261208010459，Copyright EDRDG，CC BY-SA 4.0，
+   https://www.edrdg.org/edrdg/licence.html），以及本应用的 JLPT 词库与 JLPT 中文词典（各自的许可见
+   public/jlpt-deck/NOTICE.txt、public/jlpt/NOTICE.txt）。不含英文义项。
+
+2. 解释（word-000.json … word-255.json）
+   - 日语解释和例句：日本語版ウィクショナリー（https://ja.wiktionary.org），经 kaikki.org / wiktextract
+     提取（2026-12-13 数据），CC BY-SA 4.0。
+   - 中文意思和例句翻译：中文维基词典（https://zh.wiktionary.org）的日语词条（「日语」「日語」两个分类），
+     经 kaikki.org / wiktextract 提取（2026-12-13 数据），CC BY-SA 4.0。繁体中文已转换为简体。
+   - 维基词典没有日语解释时，用日本語 WordNet 2.1（https://bond-lab.github.io/wnja/）的定义。
+     版权与许可见同目录 WORDNET-LICENSE.txt（Copyright NICT、Francis Bond 等）。
+   修改：每个词最多 4 条日语解释（每条最多 90 字）、5 条中文意思（每条最多 60 字）和 2 条短例句；
+   去掉古语、俗语和成人内容的义项。
+
+本目录数据以 CC BY-SA 4.0 发布（全文见 CC-BY-SA-4.0.txt）；日本語 WordNet 部分同时遵守 WORDNET-LICENSE.txt。
+EDRDG、Wiktionary、NICT 不为本应用背书。

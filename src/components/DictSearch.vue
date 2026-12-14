@@ -20,6 +20,12 @@ let lastFocus: HTMLElement | null = null
 let timer: number | undefined
 let run = 0
 
+// 维基词典的中文意思已用作主意思时不再重复列出。
+const otherZh = computed(() => {
+  if (!open.value || open.value.meaningSource === '中文维基词典') return []
+  const main = open.value.meaning.replace(/[\s，,；;、]/gu, '')
+  return open.value.zh.filter(item => !main.includes(item.replace(/[\s，,；;、]/gu, '')))
+})
 const collected = computed(() => new Set(entries.value.map(entry => normalized(entry.text))))
 const isCollected = (word: string) => collected.value.has(normalized(word))
 
@@ -104,13 +110,18 @@ function add() {
         <p v-if="open.reading" class="sheet-reading" lang="ja">{{ open.reading }}</p>
 
         <section class="sheet-block">
-          <h3>中文意思</h3>
+          <h3>中文意思<span v-if="open.meaningSource" class="source">{{ open.meaningSource }}</span></h3>
           <p v-if="open.meaning">{{ open.meaning }}<small v-if="!open.meaningChecked" class="muted">（自动匹配，仅供参考）</small></p>
           <p v-else class="muted">本地词典没有中文意思。加入确认卡后，可以用 AI 聊天补全。</p>
+          <template v-if="otherZh.length">
+            <h4>中文维基词典</h4>
+            <ol class="defs"><li v-for="item in otherZh" :key="item">{{ item }}</li></ol>
+          </template>
         </section>
         <section v-if="open.definitions.length" class="sheet-block">
-          <h3>日语解释</h3>
+          <h3>日语解释<span class="source">{{ open.definitionSource === 'n' ? '日本語 WordNet' : '日本語ウィクショナリー' }}</span></h3>
           <ol class="defs" lang="ja"><li v-for="item in open.definitions" :key="item">{{ item }}</li></ol>
+          <p v-if="open.definitionSource === 'n'" class="hint">这条解释由英文 WordNet 翻译而来，可能有些生硬。</p>
         </section>
         <section v-if="open.examples.length" class="sheet-block">
           <h3>例句</h3>
@@ -130,7 +141,7 @@ function add() {
           <button type="button" class="primary" @click="add">{{ isCollected(open.word) ? '再加入确认卡（会合并）' : '＋ 加入确认卡' }}</button>
           <button type="button" class="ghost" @click="close">关闭</button>
         </div>
-        <p class="muted small credit">日语解释：日本語版ウィクショナリー（CC BY-SA 4.0）；中文意思：JLPT 词库、LDream 词典。</p>
+        <p class="muted small credit">数据：JLPT 词库（CC BY-NC 4.0）、LDream 词典、维基词典（CC BY-SA 4.0）、日本語 WordNet、JMdict（EDRDG）。</p>
       </div>
     </div>
   </Teleport>

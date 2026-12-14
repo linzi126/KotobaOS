@@ -44,10 +44,11 @@ export default defineConfig({
         navigateFallbackDenylist: [/\/morphology\//],
         // 分词词典较大，首次推测读音时下载，之后离线可用。
         runtimeCaching: [{
-          // 日语解释分桶较多（约 3.4 MB），查到哪个下载哪个，之后离线可用。
-          urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/lookup\/ja-\d\d\.json$/.test(url.pathname),
+          // 完整词表和解释分桶较多（共约 31 MB），查到哪个下载哪个，之后离线可用。
+          // 文件名不带哈希：改数据格式时同时改文件名和缓存名。
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/lookup\/(?:word-\d{3}|full-\d{2})\.json$/.test(url.pathname),
           handler: 'CacheFirst',
-          options: { cacheName: 'kotoba-lookup-ja-20261213', cacheableResponse: { statuses: [200] } },
+          options: { cacheName: 'kotoba-lookup-20261214', cacheableResponse: { statuses: [200] } },
         }, {
           urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/morphology\/0\.1\.2\/(?:kuromoji\.js|dict\/[^/]+\.dat\.gz\.bin)$/.test(url.pathname),
           handler: 'CacheFirst',
