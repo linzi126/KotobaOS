@@ -22,7 +22,7 @@ const scenes = computed(() => sceneNames(value.value.sceneIds))
       <SpeakButton :text="value.text" />
       <a class="icon-button moji" :href="mojiUrl(value.text)" target="_blank" rel="noopener noreferrer" title="在 MOJi 辞書中查看" aria-label="在 MOJi 辞書中查看">M</a>
     </div>
-    <p class="draft-meaning" :class="{ muted: !value.meaning }">{{ value.meaning || '（还没有中文意思，可以修改时填写，或稍后用 AI 批量补）' }}</p>
+    <p class="draft-meaning" :class="{ muted: !value.meaning }">{{ value.meaning || '（还没有中文意思：可以点「修改」填写，或用上面的 AI 聊天补全）' }}</p>
     <div class="draft-tags">
       <span class="pill">{{ kindLabels[value.kind] }}</span>
       <span v-for="scene in scenes" :key="scene.id" class="chip small">{{ scene.icon }} {{ scene.name }}</span>

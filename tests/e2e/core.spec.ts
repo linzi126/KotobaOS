@@ -151,6 +151,7 @@ test('配置 AI 后只输入一个词：自动填写意思、例句并挑场景�
     })
   })
   await page.goto('/#/settings')
+  await page.getByText('使用 Anthropic API Key 全自动（需付费）').click()
   await page.getByLabel('API Key').fill('sk-ant-test-only')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.goto('/#/add')
@@ -343,6 +344,7 @@ test('AI 账户没有余额时给出充值提示，整理结果仍保留离线�
     })
   })
   await page.goto('/#/settings')
+  await page.getByText('使用 Anthropic API Key 全自动（需付费）').click()
   await page.getByLabel('API Key').fill('sk-ant-test-only')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.goto('/#/add')
@@ -351,4 +353,54 @@ test('AI 账户没有余额时给出充值提示，整理结果仍保留离线�
   const card = page.getByRole('article', { name: '待确认：会計' })
   await expect(card).toContainText('账户余额不足')
   await expect(card).toContainText('かいけい')
+})
+
+test('不用 API：复制提示词给 AI 聊天，粘贴回复填入确认卡；设置里批量补中文同样可用', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  let requests = 0
+  await page.route('https://api.anthropic.com/**', route => { requests++; return route.abort() })
+  await page.goto('/#/add')
+  await expect(page.getByRole('button', { name: '✨ 整理' })).toHaveCount(0)
+  await page.getByLabel(/输入日语/).fill('見直す\n取り急ぎ')
+  await page.getByRole('button', { name: '整理', exact: true }).click()
+  await expect(page.getByRole('article', { name: '待确认：取り急ぎ' })).toBeVisible()
+
+  await page.getByRole('button', { name: '📋 复制提示词（2 条）' }).click()
+  await expect(page.getByText('已复制 2 条的提示词')).toBeVisible()
+  const prompt = await page.evaluate(() => navigator.clipboard.readText())
+  expect(prompt).toContain('1. 見直す')
+  expect(prompt).toContain('2. 取り急ぎ')
+  expect(prompt).toContain('会议')
+
+  const reply = '好的，以下是结果：\n```json\n' + JSON.stringify({ items: [
+    { text: '見直す', reading: 'みなおす', meaning: '重新审视', kind: 'word', example: '計画を見直す。', exampleMeaning: '重新审视计划。', note: '工作中常用。', scenes: ['会议'] },
+    { text: 'とりいそぎ', reading: 'とりいそぎ', meaning: '先简单（回复）', kind: 'word', example: '取り急ぎご連絡まで。', exampleMeaning: '先简单联系一下。', note: '邮件结尾常用。', scenes: ['邮件・文书'] },
+  ] }) + '\n```'
+  await page.getByLabel('把 AI 的回复粘贴到这里').fill(reply)
+  await page.getByRole('button', { name: '填入确认卡' }).click()
+  await expect(page.getByText('已填入 2 条')).toBeVisible()
+  const card = page.getByRole('article', { name: '待确认：取り急ぎ' })
+  await expect(card).toContainText('先简单（回复）')
+  await expect(card).toContainText('取り急ぎご連絡まで。')
+  await expect(card).toContainText('邮件')
+  // 全部补好后提示面板收起，回复框已清空。
+  await expect(page.getByLabel('把 AI 的回复粘贴到这里')).toHaveCount(0)
+  await page.getByRole('button', { name: '全部确认' }).click()
+  await page.goto('/#/library?q=取り急ぎ')
+  await expect(page.locator('.entry-list')).toContainText('先简单（回复）')
+
+  // 设置：补中文意思也走复制粘贴，预览后写入。
+  await page.goto('/#/add?mode=manual')
+  await page.getByLabel('日语 *').fill('ご査収ください')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('已收录「ご査収ください」')).toBeVisible()
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: /复制提示词（1 条）/ }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('ご査収ください')
+  await page.getByLabel('把 AI 的回复粘贴到这里').fill('[{"text":"ご査収ください","meaning":"请查收","reading":"ごさしゅうください"}]')
+  await page.getByRole('button', { name: '生成预览' }).click()
+  await expect(page.getByLabel('ご査収ください 的中文意思')).toHaveValue('请查收')
+  await page.getByRole('button', { name: '写入选中的 1 条' }).click()
+  await expect(page.getByText('已写入 1 条')).toBeVisible()
+  expect(requests).toBe(0)
 })

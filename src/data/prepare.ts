@@ -12,6 +12,8 @@ export type Draft = {
   value: FormValue
   duplicate?: Pick<Entry, 'id' | 'text' | 'meaning'>
   ai: 'used' | 'off' | 'failed'
+  /** 中文意思是你自己输入的，AI 不覆盖。 */
+  userMeaning?: boolean
   message: string
 }
 
@@ -44,7 +46,7 @@ export async function prepareOne(line: { text: string; meaning: string }, option
   }
 
   const draft: Draft = {
-    key: crypto.randomUUID(), value, ai: 'off', message: notes.join(''),
+    key: crypto.randomUUID(), value, userMeaning: Boolean(line.meaning.trim()), ai: 'off', message: notes.join(''),
     duplicate: same && { id: same.id, text: same.text, meaning: same.meaning },
   }
   if (!hasAi(options.ai)) return draft

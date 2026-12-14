@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import ChatAiPanel from '../components/ChatAiPanel.vue'
 import DraftCard from '../components/DraftCard.vue'
 import EntryForm from '../components/EntryForm.vue'
+import { chatLimit, draftPrompt, matchByText, mergeFill, parseDraftReply } from '../data/chat-ai'
 import { confirmDraft, emptyForm, type FormValue } from '../data/entries'
 import { hasAi, prepareMany, type Draft } from '../data/prepare'
 import { loadAiConfig, preferences, savePreferences } from '../data/settings'
@@ -91,6 +93,34 @@ async function confirmAll() {
   }
 }
 
+// —— 用 AI 聊天补全：复制提示词，粘贴回复 ——
+const chatDrafts = computed(() => drafts.value.filter(draft => draft.key !== editing.value && draft.ai !== 'used').slice(0, chatLimit))
+const chatPrompt = computed(() => draftPrompt(
+  chatDrafts.value.map(draft => ({ text: draft.value.text })),
+  scenes.value.map(scene => scene.name),
+))
+const chatMessage = ref('')
+function applyChat(reply: string, done: () => void) {
+  chatMessage.value = ''
+  try {
+    const { items, invalid } = parseDraftReply(reply)
+    const find = matchByText(items)
+    let filled = 0
+    drafts.value = drafts.value.map(draft => {
+      // AI 有时把汉字改写成假名，原文对不上时再用读音配对。
+      const fill = find(draft.value.text) ?? (draft.value.reading ? find(draft.value.reading) : undefined)
+      if (!fill || draft.key === editing.value) return draft
+      filled++
+      return { ...draft, value: mergeFill(draft.value, fill, scenes.value, Boolean(draft.userMeaning)), ai: 'used', message: '' }
+    })
+    const missed = items.length - filled
+    chatMessage.value = `已填入 ${filled} 条，请核对后确认。` + (missed > 0 ? `有 ${missed} 条和待确认的日语对不上，已忽略。` : '') + (invalid ? `${invalid} 条格式不对，已忽略。` : '')
+    if (filled) done()
+  } catch (error) {
+    chatMessage.value = error instanceof Error ? error.message : '无法读取回复。'
+  }
+}
+
 // —— 手动填写 ——
 const form = ref<InstanceType<typeof EntryForm>>()
 const manualInitial = emptyForm(presetScene ? [presetScene] : [...preferences.lastSceneIds])
@@ -138,7 +168,7 @@ async function saveManual(value: FormValue) {
           </button>
           <span class="hint grow">
             <template v-if="aiReady">会自动填写读音、中文意思、例句并挑选场景（发送这几行日语和场景名给 Anthropic），你只需确认。</template>
-            <template v-else>离线自动推测读音、类型和场景。中文意思需要 AI：<RouterLink to="/settings">在设置里填写 API Key</RouterLink> 后可全自动。</template>
+            <template v-else>离线推测读音、类型和场景，并从 JLPT 词典带出中文意思和例句。查不到的，可以在下面复制提示词交给 AI 聊天补全。</template>
           </span>
         </div>
       </form>
@@ -148,6 +178,9 @@ async function saveManual(value: FormValue) {
       <h2>待确认 {{ drafts.length }} 条</h2>
       <button v-if="drafts.length > 1" type="button" class="primary" :disabled="busy || preparing" @click="confirmAll">全部确认</button>
     </div>
+    <ChatAiPanel v-if="chatDrafts.length && !aiReady" :prompt="chatPrompt" :count="chatDrafts.length" storage-key="kotoba-chat-reply"
+      apply-label="填入确认卡" :busy="busy" @apply="applyChat" />
+    <p v-if="chatMessage" class="notice" role="status">{{ chatMessage }}</p>
     <template v-for="draft in drafts" :key="draft.key">
       <section v-if="editing === draft.key" class="card">
         <EntryForm :initial="draft.value" submit-label="确认收录" :busy="busy" @save="value => confirm(draft, value)">

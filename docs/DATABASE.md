@@ -24,7 +24,7 @@ IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`�
 | `restore-undo` | 最近一次恢复备份前被覆盖或新增的内容，用来撤销 |
 | `jlpt-undo` | 最近一次从 JLPT 词库加入的新条目 ID，以及合并前的原条目，用来撤销 |
 
-AI 密钥和模型保存在 localStorage `kotoba-ai`，不进数据库，也不进备份。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。
+AI 密钥和模型保存在 localStorage `kotoba-ai`，不进数据库，也不进备份。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-meaning-reply`（批量补中文）。
 
 ## 版本与迁移
 

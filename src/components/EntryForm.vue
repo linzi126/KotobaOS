@@ -5,6 +5,7 @@ import { suggestReading } from '../data/reading'
 import { lookupJlpt, type JlptEntry } from '../data/jlpt'
 import { entryKinds, kindLabels, type Entry, type EntryKind } from '../data/schema'
 import { loadAiConfig } from '../data/settings'
+import { hasAi } from '../data/prepare'
 import { sceneNames, scenes } from '../store'
 import { mojiUrl } from '../data/moji'
 import ScenePicker from './ScenePicker.vue'
@@ -17,6 +18,7 @@ const form = reactive<FormValue>({ ...props.initial, sceneIds: [...props.initial
 const touched = reactive({ reading: Boolean(props.initial.reading), kind: Boolean(props.editingId) })
 const more = ref(Boolean(props.initial.example || props.initial.note || props.initial.source))
 const duplicates = ref<Entry[]>([])
+const apiReady = hasAi(loadAiConfig())
 const jlpt = ref<JlptEntry>()
 const aiBusy = ref(false)
 const aiMessage = ref('')
@@ -150,7 +152,7 @@ function setKind(kind: EntryKind) { form.kind = kind; touched.kind = true }
       词典（{{ jlpt.note || 'JLPT' }}{{ jlpt.checked ? '' : '，自动匹配仅供参考' }}）：{{ jlpt.meaning }}
       <button type="button" class="link" @click="useJlpt">采用</button>
     </p>
-    <div class="ai-row">
+    <div v-if="apiReady" class="ai-row">
       <button type="button" class="ghost" :disabled="aiBusy" @click="fill">{{ aiBusy ? 'AI 补全中…' : '✨ AI 补全' }}</button>
       <span class="hint">点击后会把这条日语和场景名发送给 Anthropic，只填空白项。</span>
     </div>

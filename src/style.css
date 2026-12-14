@@ -298,3 +298,10 @@ summary { cursor: pointer; color: var(--accent); font-weight: 500; }
 .deck-confirm p { margin: 0 0 .5rem; }
 .credit { margin-top: 1rem; }
 @media (max-width: 720px) { .deck-bar { bottom: calc(4.2rem + env(safe-area-inset-bottom)); } }
+
+/* AI 聊天补全 */
+.chat-ai h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+.chat-steps { margin: 0 0 .5rem; padding-left: 1.3rem; display: grid; gap: .55rem; }
+.chat-steps li > .field { margin-bottom: .4rem; }
+.chat-ai textarea[readonly] { font-size: .85rem; background: var(--surface-2); }
+details.sub-section > summary { cursor: pointer; font-weight: 600; padding: .3rem 0; }
