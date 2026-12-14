@@ -19,6 +19,11 @@ const masteredShare = computed(() => {
   return Math.round(list.filter(entry => mastery(entry.card) === 'mastered').length / list.length * 100)
 })
 
+function masteredOf(id: string) {
+  const item = stats.value.get(id)
+  return item?.total ? Math.round(item.counts.mastered / item.total * 100) : 0
+}
+
 const date = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date())
 const migration = ref<{ entries: number; scenes: number }>()
 const migrationHidden = ref((() => { try { return localStorage.getItem('kotoba-migration-seen') === '1' } catch { return false } })())
@@ -34,7 +39,7 @@ function hideMigration() {
     <div>
       <p class="kicker">{{ date }}</p>
       <h1>我的日语场景地图</h1>
-      <div class="spectrum" aria-hidden="true"><span v-for="scene in scenes" :key="scene.id" :style="{ background: `hsl(${sceneHue(scene.id)} 70% 55%)` }"></span></div>
+      <p class="lead">在哪里遇到，就在哪里复习。</p>
     </div>
   </header>
 
@@ -50,9 +55,9 @@ function hideMigration() {
     <div class="today-main">
       <h2 id="today-title">今天</h2>
       <nav v-if="today" class="today-counts" aria-label="今天">
-        <RouterLink class="count-link" to="/review?only=due" :aria-label="`待复习 ${today.due} 条，开始复习`"><span class="n">{{ today.due }}</span><span class="l">待复习</span></RouterLink>
-        <RouterLink class="count-link" to="/review?only=new" :aria-label="`新表达 ${today.fresh} 条，开始学习`"><span class="n">{{ today.fresh }}</span><span class="l">新表达</span></RouterLink>
-        <RouterLink class="count-link" to="/library" :aria-label="`已收录 ${entries.length} 条，查看词库`"><span class="n">{{ entries.length }}</span><span class="l">已收录</span></RouterLink>
+        <RouterLink class="count-link c-due" to="/review?only=due" :aria-label="`待复习 ${today.due} 条，开始复习`"><span class="n">{{ today.due }}</span><span class="l">待复习</span></RouterLink>
+        <RouterLink class="count-link c-new" to="/review?only=new" :aria-label="`新表达 ${today.fresh} 条，开始学习`"><span class="n">{{ today.fresh }}</span><span class="l">新表达</span></RouterLink>
+        <RouterLink class="count-link c-all" to="/library" :aria-label="`已收录 ${entries.length} 条，查看词库`"><span class="n">{{ entries.length }}</span><span class="l">已收录</span></RouterLink>
       </nav>
     </div>
     <div class="actions">
@@ -78,15 +83,14 @@ function hideMigration() {
     <div v-for="group in groups" :key="group.name" class="scene-group">
       <h3>{{ group.name }}</h3>
       <div class="scene-grid">
-        <RouterLink v-for="scene in group.scenes" :key="scene.id" class="scene-tile hued" :style="{ '--h': sceneHue(scene.id) }" :to="'/scene/' + scene.id">
-          <span class="grad" aria-hidden="true"></span>
+        <RouterLink v-for="scene in group.scenes" :key="scene.id" class="scene-tile" :style="{ '--h': sceneHue(scene.id) }" :to="'/scene/' + scene.id">
           <span class="tile-top">
-            <span class="tile-icon" aria-hidden="true">{{ scene.icon }}</span>
+            <span class="scene-icon" aria-hidden="true">{{ scene.icon }}</span>
             <span v-if="stats.get(scene.id)?.due" class="badge" :title="'待复习 ' + stats.get(scene.id)?.due">{{ stats.get(scene.id)?.due }}</span>
           </span>
           <span class="tile-name">{{ scene.name }}</span>
+          <span class="tile-meta"><span>{{ stats.get(scene.id)?.total ?? 0 }} 条</span><span v-if="stats.get(scene.id)?.total" class="cta">{{ masteredOf(scene.id) }}% 已掌握</span></span>
           <MasteryBar :stats="stats.get(scene.id) ?? emptyStats()" />
-          <span class="tile-meta"><span class="count">{{ stats.get(scene.id)?.total ?? 0 }} 条</span><span class="cta">进入 →</span></span>
         </RouterLink>
       </div>
     </div>
@@ -95,9 +99,9 @@ function hideMigration() {
       <h3>其他</h3>
       <div class="scene-grid">
         <RouterLink class="scene-tile" to="/library?scene=-">
-          <span class="tile-top"><span class="tile-icon" aria-hidden="true">🗂️</span></span>
+          <span class="tile-top"><span class="scene-icon" aria-hidden="true">🗂️</span></span>
           <span class="tile-name">未分场景</span>
-          <span class="tile-count muted">{{ unsorted.total }} 条</span>
+          <span class="tile-meta"><span>{{ unsorted.total }} 条</span></span>
           <MasteryBar :stats="unsorted" />
         </RouterLink>
       </div>

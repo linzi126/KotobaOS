@@ -20,19 +20,20 @@ const shown = computed(() => {
   if (!key) return list.value
   return list.value.filter(entry => [entry.text, entry.reading, entry.meaning].some(value => normalized(value).includes(key)))
 })
-// 像一棵树：还没学会的在根部，颜色最浓；越熟悉颜色越淡。
-const levelHints: Record<string, string> = { new: '还没开始，颜色最浓', learning: '正在记，常回来看看', familiar: '基本记住了', mastered: '已经掌握，颜色最淡' }
-const sections = computed(() => [...masteryOrder].reverse().map((level, index) => ({
-  level, depth: index + 1, items: shown.value.filter(entry => mastery(entry.card) === level),
+// 还没学会的排在前面。
+const levelHints: Record<string, string> = { new: '还没开始学', learning: '正在记，常回来看看', familiar: '基本记住了', mastered: '已经掌握' }
+const sections = computed(() => [...masteryOrder].reverse().map(level => ({
+  level, items: shown.value.filter(entry => mastery(entry.card) === level),
 })).filter(section => section.items.length))
 </script>
 
 <template>
-  <div v-if="scene" class="hued-page" :style="{ '--h': sceneHue(scene.id) }">
+  <div v-if="scene" :style="{ '--h': sceneHue(scene.id) }">
     <header class="page-head scene-head">
-      <div>
+      <span class="scene-icon lg" aria-hidden="true">{{ scene.icon }}</span>
+      <div class="grow">
         <p class="kicker"><RouterLink to="/">场景</RouterLink> · {{ scene.group }}</p>
-        <h1><span aria-hidden="true">{{ scene.icon }}</span> {{ scene.name }}</h1>
+        <h1>{{ scene.name }}</h1>
         <p v-if="scene.note" class="muted">{{ scene.note }}</p>
       </div>
       <RouterLink class="button ghost" :to="'/scenes?edit=' + scene.id">编辑场景</RouterLink>
@@ -51,11 +52,10 @@ const sections = computed(() => [...masteryOrder].reverse().map((level, index) =
 
     <p v-if="loaded && !list.length" class="empty">这个场景还没有表达。下次在{{ scene.name }}遇到不会的日语，就收录到这里。</p>
     <template v-else>
-      <div class="grad-legend" aria-hidden="true"><span class="bar"></span><span>没学会（浓）→ 已掌握（淡）</span></div>
       <input v-model="filter" type="search" class="search scene-filter" placeholder="在这个场景里搜索…" aria-label="在这个场景里搜索">
     </template>
-    <section v-for="section in sections" :key="section.level" class="wgroup" :class="'lv' + section.depth">
-      <h2><span class="dot"></span>{{ masteryLabels[section.level] }}<span class="muted small">· {{ levelHints[section.level] }}（{{ section.items.length }}）</span></h2>
+    <section v-for="section in sections" :key="section.level" class="wgroup" :class="'g-' + section.level">
+      <h2><span class="dot" :class="'m-' + section.level"></span>{{ masteryLabels[section.level] }}<span class="count-pill">{{ section.items.length }}</span><span class="muted small">{{ levelHints[section.level] }}</span></h2>
       <div class="word-grid">
         <RouterLink v-for="entry in section.items" :key="entry.id" class="word-card" :to="'/entry/' + entry.id">
           <span v-if="preferences.showReading && entry.reading && entry.reading !== entry.text" class="r" lang="ja">{{ entry.reading }}</span>
