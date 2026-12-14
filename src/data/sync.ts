@@ -1,16 +1,17 @@
 // GitHub 同步：把本机词库保存成仓库里的一个 JSON 文件，多台设备通过它合并。
-// 只用 GitHub 的 Contents API（浏览器直接调用），访问令牌只存在本机 localStorage，不进同步文件、不进备份、不写日志。
+// 手动同步直连 GitHub；项目同步用服务中转。两者共用同步文件与合并逻辑。
 import { z } from 'zod'
 import { canonical, exportBackup, parseBackup, type Backup } from './backup'
 import { db, type KotobaDB } from './db'
+import { projectSyncUrl } from './project-sync'
 import type { Entry, ReviewLog, Scene } from './schema'
 
-export type SyncConfig = { repo: string; branch: string; path: string; token: string; auto: boolean }
+export type SyncConfig = { repo: string; branch: string; path: string; token: string; auto: boolean; auth?: 'project' }
 type Table = 'scenes' | 'entries' | 'reviewLog'
 type Row = Scene | Entry | ReviewLog
 /** 删除记录：id → 删除时间。另一台设备据此删除同一条记录。 */
 export type Tombstones = Record<Table, Record<string, string>>
-type SyncState = { sha?: string; hash?: string; at?: string; base: Record<Table, string[]>; deleted: Tombstones }
+type SyncState = { destination?: string; sha?: string; hash?: string; at?: string; base: Record<Table, string[]>; deleted: Tombstones }
 type SyncUndo = { at: string; added: Record<Table, string[]>; replaced: Record<Table, Row[]>; removed: Record<Table, Row[]> }
 export type SyncResult = { added: number; updated: number; removed: number; pushed: boolean }
 
@@ -25,6 +26,7 @@ const configSchema = z.object({
   path: z.string().trim().min(1).regex(/^[^/].*\.json$/u, '文件路径应以 .json 结尾，不以 / 开头').default('kotoba-sync.json'),
   token: z.string().trim().min(10, '请填写访问令牌'),
   auto: z.boolean().default(true),
+  auth: z.literal('project').optional(),
 })
 const tombstoneSchema = z.record(z.string(), z.string())
 const fileSchema = z.object({
@@ -50,6 +52,7 @@ export function saveSyncConfig(value: SyncConfig) {
 // —— 同步链接：在一台设备填好后，用链接或二维码带到其他设备，不用再输入令牌 ——
 // 设置放在 # 后面，不会发给 GitHub Pages 服务器；打开后应用立刻把它从地址栏去掉。
 export function syncLink(config: SyncConfig, base: string) {
+  if (config.auth === 'project') return ''
   const json = JSON.stringify({ r: config.repo, b: config.branch, p: config.path, t: config.token, a: config.auto })
   const bytes = new TextEncoder().encode(json)
   const code = btoa(String.fromCharCode(...bytes)).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
@@ -75,7 +78,10 @@ type Fetch = typeof fetch
 const api = (config: SyncConfig) => `https://api.github.com/repos/${config.repo}/contents/${config.path.split('/').map(encodeURIComponent).join('/')}`
 const headers = (config: SyncConfig, accept = 'application/vnd.github+json') => ({ Accept: accept, Authorization: 'Bearer ' + config.token, 'X-GitHub-Api-Version': '2022-11-28' })
 
-function explain(status: number, action: string) {
+function explain(status: number, action: string, config: SyncConfig) {
+  if (config.auth === 'project' && status === 401) return new Error('GitHub 登录已到期，请重新授权。')
+  if (config.auth === 'project' && status === 403) return new Error('GitHub 写入权限已失效，请检查应用授权。')
+  if (status === 413) return new Error('同步文件太大，超过了授权服务的上传限制。')
   if (status === 401) return new Error('GitHub 访问令牌无效或已过期，请重新生成。')
   if (status === 403) return new Error('访问令牌没有这个仓库的「Contents 读写」权限，或请求太频繁。')
   if (status === 404) return new Error('找不到仓库或分支。请检查仓库名、分支，以及令牌是否授权了这个仓库。')
@@ -94,37 +100,59 @@ function encodeBase64(text: string) {
 }
 
 async function readRemote(config: SyncConfig, fetcher: Fetch): Promise<{ sha: string; text: string } | undefined> {
-  const url = api(config) + '?ref=' + encodeURIComponent(config.branch)
-  const response = await fetcher(url, { headers: headers(config), cache: 'no-store' })
+  const delegated = config.auth === 'project'
+  if (delegated && !projectSyncUrl) throw new Error('GitHub 登录服务尚未接入。')
+  const url = delegated ? projectSyncUrl + '/v1/file' : api(config) + '?ref=' + encodeURIComponent(config.branch)
+  const authorization = { Authorization: 'Bearer ' + config.token }
+  const options = { cache: 'no-store', redirect: 'error' } as const
+  const response = await fetcher(url, { ...options, headers: delegated ? authorization : headers(config) })
   if (response.status === 404) return undefined
-  if (!response.ok) throw explain(response.status, '读取')
+  if (!response.ok) throw explain(response.status, '读取', config)
   const body = await response.json() as { sha: string; content?: string; encoding?: string }
-  if (body.encoding === 'base64' && body.content) return { sha: body.sha, text: decodeBase64(body.content) }
+  if (delegated && !/^[a-f0-9]{40}$/u.test(body.sha ?? '')) throw new Error('同步目标没有指向普通文件。')
+  if (body.encoding === 'base64' && typeof body.content === 'string') return { sha: body.sha, text: decodeBase64(body.content) }
   // 超过 1 MB 的文件要单独取原文。
-  const raw = await fetcher(url, { headers: headers(config, 'application/vnd.github.raw'), cache: 'no-store' })
-  if (!raw.ok) throw explain(raw.status, '读取')
+  const raw = await fetcher(delegated ? url + '/raw' : url,
+    { ...options, headers: delegated ? authorization : headers(config, 'application/vnd.github.raw') })
+  if (!raw.ok) throw explain(raw.status, '读取', config)
   return { sha: body.sha, text: await raw.text() }
 }
 
 class Conflict extends Error {}
 
 async function writeRemote(config: SyncConfig, text: string, sha: string | undefined, message: string, fetcher: Fetch) {
-  const response = await fetcher(api(config), {
+  const delegated = config.auth === 'project'
+  if (delegated && !projectSyncUrl) throw new Error('GitHub 登录服务尚未接入。')
+  const authorization = delegated ? { Authorization: 'Bearer ' + config.token } : headers(config)
+  const response = await fetcher(delegated ? projectSyncUrl + '/v1/file' : api(config), {
     method: 'PUT',
-    headers: { ...headers(config), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, content: encodeBase64(text), branch: config.branch, ...(sha ? { sha } : {}) }),
+    redirect: 'error',
+    headers: { ...authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: encodeBase64(text), ...(!delegated ? { message, branch: config.branch } : {}), ...(sha ? { sha } : {}) }),
   })
   if (response.status === 409 || response.status === 422) throw new Conflict()
-  if (!response.ok) throw explain(response.status, '保存')
+  if (!response.ok) throw explain(response.status, '保存', config)
   return ((await response.json()) as { content: { sha: string } }).content.sha
 }
 
 // —— 合并 ——
 const stamp = (row: Row) => ('updatedAt' in row ? row.updatedAt : undefined) ?? row.createdAt
 
-async function readState(database: KotobaDB): Promise<SyncState> {
+const destinationKey = (config: SyncConfig) => JSON.stringify([config.repo.toLowerCase(), config.branch, config.path])
+
+async function readState(database: KotobaDB, config?: SyncConfig): Promise<SyncState> {
   const row = await database.settings.get('sync-state')
-  return (row?.value as SyncState | undefined) ?? { base: empty(() => []), deleted: empty(() => ({})) }
+  const state = row?.value as SyncState | undefined
+  return state && (!config || !state.destination || state.destination === destinationKey(config))
+    ? state : { base: empty(() => []), deleted: empty(() => ({})) }
+}
+
+export async function bindOldSyncState(config: SyncConfig, database = db) {
+  await database.transaction('rw', database.settings, async () => {
+    const row = await database.settings.get('sync-state')
+    const state = row?.value as SyncState | undefined
+    if (state && !state.destination) await database.settings.put({ id: 'sync-state', value: { ...state, destination: destinationKey(config) } })
+  })
 }
 
 /**
@@ -192,7 +220,7 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
   const total: SyncResult = { added: 0, updated: 0, removed: 0, pushed: false }
   for (let attempt = 0; attempt < 3; attempt++) {
     const time = now.toISOString()
-    const state = await readState(database)
+    const state = await readState(database, config)
     const remote = await readRemote(config, fetcher)
 
     // 本机自上次同步以来删掉的记录。
@@ -234,7 +262,7 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
       }
       total.pushed = true
     }
-    await database.settings.put({ id: 'sync-state', value: { sha, hash, at: time, base, deleted } satisfies SyncState })
+    await database.settings.put({ id: 'sync-state', value: { destination: destinationKey(config), sha, hash, at: time, base, deleted } satisfies SyncState })
     return total
   }
   throw new Error('GitHub 上的文件一直在被其他设备修改，请稍后再同步。')

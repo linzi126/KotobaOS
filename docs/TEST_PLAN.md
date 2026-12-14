@@ -27,6 +27,8 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/app-update.test.ts` | 更新提示与更新日志解析 |
 | `tests/e2e/core.spec.ts` | 场景地图、收录、草稿、复习、演练、自动整理、AI 聊天补全、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联、首页「今天」入口 |
 | `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：收录、拉取、删除、停止同步 |
+| `tests/repository-sync-service.test.mjs` | 通过模拟 GitHub 测试项目同步服务的账号限制、OAuth 回调、令牌续期、冲突和会话撤销 |
+| `tests/e2e/project-sync.spec.ts` | 连接服务的流程，含公开确认、固定路径、跨设备合并和停止同步。用替身模拟授权服务 |
 | `tests/e2e/pwa-*.spec.ts`、`app-update.spec.ts` | Service Worker 更新、旧版接管、离线、更新说明 |
 
 外部服务在测试中均被替换：Google 朗读请求被拦截并检查不带来源页；Web Speech 用测试替身。
@@ -43,3 +45,9 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 ## 益語图标更新
 
 53 项 Vitest、生产构建和 19 项 Chromium Playwright 通过。390px 视口确认网页和安装名称显示「益語」。断网刷新后，仍能从 Service Worker 预缓存读取并解码 192px、512px、512px 遮罩版和 180px Apple 图标。另看过 48px 标准缩略图和圆形裁切预览。已经安装的主屏幕图标何时刷新由手机系统管理，仍待真机验证。
+
+## 固定项目同步
+
+使用 Node.js 24 运行 `npm run test:sync-service`。浏览器用例需要在生产构建与 Playwright 测试中设置相同的 `VITE_GITHUB_SYNC_URL`。真实 GitHub App 授权及实际写入需要接入正式 HTTPS 服务后验收。
+
+已通过 54 项 Vitest、生产构建、1 项同步服务集成测试和 20 项 Chromium Playwright。测试通过本机替身模拟 GitHub，浏览器覆盖了 390px 视口与两个独立的设备会话。

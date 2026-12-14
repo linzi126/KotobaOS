@@ -3,6 +3,8 @@ dist/
 playwright-report/
 test-results/
 *.local
+.env
+github-sync.sqlite*
 
 public/morphology/
 

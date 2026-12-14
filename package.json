@@ -8,6 +8,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
+    "test:sync-service": "node --test tests/repository-sync-service.test.mjs",
+    "serve:sync": "node services/repository-sync.mjs",
     "test:e2e": "playwright test",
     "predev": "node scripts/prepare-morphology.mjs",
     "prebuild": "node scripts/prepare-morphology.mjs"

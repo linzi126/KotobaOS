@@ -23,6 +23,8 @@ async function device(context: BrowserContext) {
 async function turnOnSync(page: Page) {
   await page.goto('/#/settings')
   const section = page.getByRole('region', { name: 'GitHub 同步' })
+  const advanced = section.getByText('手动令牌设置', { exact: true })
+  if (process.env.VITE_GITHUB_SYNC_URL) await advanced.click()
   await section.getByLabel('仓库（用户名/仓库名）').fill('me/kotoba-data')
   await section.getByLabel('访问令牌').fill('github_pat_e2e_token')
   await section.getByRole('button', { name: '开始同步' }).click()

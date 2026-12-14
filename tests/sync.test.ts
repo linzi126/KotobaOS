@@ -2,19 +2,19 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, deleteEntry, patchEntry, type EntryInput } from '../src/data/entries'
-import { parseSyncCode, syncLink, syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
+import { bindOldSyncState, parseSyncCode, syncLink, syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
 
 const base: EntryInput = { text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source: '', sceneIds: [] }
 const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'kotoba-sync.json', token: 'github_pat_test', auto: true }
 const wait = () => new Promise(resolve => setTimeout(resolve, 5))
 
 /** 只实现 Contents API 读写的假 GitHub：写入时 sha 不对就返回 409。 */
-function fakeGitHub() {
+function fakeGitHub(target = config) {
   const store = { sha: '', text: '', puts: 0, authorized: [] as string[] }
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     store.authorized.push(String((init?.headers as Record<string, string>).Authorization))
-    expect(url).toMatch(/^https:\/\/api\.github\.com\/repos\/me\/data\/contents\/kotoba-sync\.json/)
+    expect(url.split('?')[0]).toBe(`https://api.github.com/repos/${target.repo}/contents/${target.path}`)
     if ((init?.method ?? 'GET') === 'GET') {
       if (!store.sha) return new Response('{}', { status: 404 })
       const content = btoa(String.fromCharCode(...new TextEncoder().encode(store.text)))
@@ -118,6 +118,25 @@ describe('GitHub 同步', () => {
     await syncNow(config, laptop, racing)
     const texts = JSON.parse(github.store.text).backup.entries.map((row: { text: string }) => row.text).sort()
     expect(texts).toEqual(['予約', '会計', '勘定'].sort())
+  })
+
+  it('切换同步仓库时，旧仓库的删除记录不会写进新仓库', async () => {
+    const first = fakeGitHub()
+    const nextConfig = { ...config, repo: 'me/another' }
+    const second = fakeGitHub(nextConfig)
+    const entry = await addEntry({ ...base, text: '会計' }, phone)
+    await syncNow(config, phone, first.fetcher)
+    await syncNow(nextConfig, phone, second.fetcher)
+    await deleteEntry(entry.id, phone)
+    await syncNow(nextConfig, phone, second.fetcher)
+    const oldState = { ...((await phone.settings.get('sync-state'))!.value as Record<string, unknown>) }
+    delete oldState.destination
+    await phone.settings.put({ id: 'sync-state', value: oldState })
+    await bindOldSyncState(nextConfig, phone)
+
+    await syncNow(config, phone, first.fetcher)
+    expect((await phone.entries.get(entry.id))?.text).toBe('会計')
+    expect(JSON.parse(first.store.text).deleted.entries).toEqual({})
   })
 
   it('令牌无效、文件格式不对时报错，不改本机数据', async () => {

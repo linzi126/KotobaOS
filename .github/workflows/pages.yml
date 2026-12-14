@@ -3,6 +3,7 @@ name: 发布 Kotoba OS
 on:
   push:
     branches: [KotobaApp]
+    paths-ignore: [kotoba-sync.json]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      VITE_GITHUB_SYNC_URL: ${{ vars.GITHUB_SYNC_URL }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -28,6 +31,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run test:sync-service
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

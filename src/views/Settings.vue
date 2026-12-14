@@ -16,8 +16,9 @@ import { entries, scenes } from '../store'
 import { setTheme, theme, themeLabels, type Theme } from '../theme'
 import { useRoute, useRouter } from 'vue-router'
 import { renderSVG } from 'uqr'
-import { clearSync, loadSyncConfig, parseSyncCode, saveSyncConfig, syncLink, undoLastSync, type SyncConfig } from '../data/sync'
-import { runSync, startAutoSync, syncStatus } from '../sync-runner'
+import { bindOldSyncState, clearSync, loadSyncConfig, parseSyncCode, saveSyncConfig, syncLink, undoLastSync, type SyncConfig } from '../data/sync'
+import { disconnectProjectSync, finishProjectLogin, loginForProjectSync, projectSyncUrl } from '../data/project-sync'
+import { runSync, startAutoSync, syncStatus, waitForSync } from '../sync-runner'
 
 // —— 学习 ——
 const dailyNew = ref(preferences.dailyNew)
@@ -87,21 +88,40 @@ const sync = ref<SyncConfig>(savedSync ?? { repo: '', branch: 'main', path: 'kot
 const syncOn = ref(Boolean(savedSync))
 const syncError = ref('')
 const syncUndoMessage = ref('')
-async function saveSync() {
+const syncBusy = ref(false)
+const confirmPublicSync = ref(false)
+
+async function saveSync(config = sync.value) {
   syncError.value = ''
   try {
-    sync.value = saveSyncConfig(sync.value)
+    await waitForSync()
+    const previous = loadSyncConfig()
+    if (previous) await bindOldSyncState(previous)
+    sync.value = saveSyncConfig(config)
     syncOn.value = true
+    if (previous?.auth === 'project' && previous.token !== config.token) {
+      void disconnectProjectSync(previous.token).catch(() => undefined)
+    }
     startAutoSync()
     await runSync()
   } catch (error) { syncError.value = error instanceof Error ? error.message : '同步设置不完整。' }
 }
 async function stopSync() {
-  await clearSync()
-  sync.value = { ...sync.value, token: '' }
-  syncOn.value = false
-  syncStatus.state = 'off'
-  syncStatus.message = ''
+  const previous = loadSyncConfig()
+  syncBusy.value = true
+  syncError.value = ''
+  try {
+    await waitForSync()
+    await clearSync()
+    sync.value = { repo: sync.value.repo, branch: sync.value.branch, path: sync.value.path, auto: true, token: '' }
+    syncOn.value = false
+    syncStatus.state = 'off'
+    syncStatus.message = ''
+    if (previous?.auth === 'project' && projectSyncUrl) await disconnectProjectSync(previous.token).catch(() => {
+      syncError.value = '已停止本机同步。授权服务暂不可用，你可以在 GitHub 的应用授权设置中撤销授权。'
+    })
+  } catch (error) { syncError.value = error instanceof Error ? error.message : '停止同步失败。' }
+  finally { syncBusy.value = false }
 }
 async function undoSync() {
   syncUndoMessage.value = await undoLastSync() ? '已撤销上次同步拉取的改动。' : '没有可撤销的同步。'
@@ -118,6 +138,34 @@ async function copyLink() {
 const route = useRoute()
 const router = useRouter()
 const incoming = ref<SyncConfig>()
+if (typeof route.query.github_login === 'string' || typeof route.query.github_error === 'string') {
+  const code = typeof route.query.github_login === 'string' ? route.query.github_login : ''
+  const reason = typeof route.query.github_error === 'string' ? route.query.github_error : ''
+  const reasons: Record<string, string> = {
+    account: '请用 linzi126 的 GitHub 账号登录。',
+    cancelled: '已取消 GitHub 授权。',
+    repo: '请在 GitHub 给益語 App 授予 KotobaOS 仓库的内容读写权限。',
+  }
+  onMounted(async () => {
+    await router.replace({ path: '/settings', query: {} })
+    document.getElementById('sync')?.scrollIntoView({ block: 'start' })
+    if (!code || !projectSyncUrl) {
+      syncError.value = Object.hasOwn(reasons, reason) ? reasons[reason] : 'GitHub 登录未完成，请重试。'
+      return
+    }
+    syncBusy.value = true
+    try { await saveSync(await finishProjectLogin(code)) }
+    catch (error) { syncError.value = error instanceof Error ? error.message : 'GitHub 登录未完成。' }
+    finally { syncBusy.value = false }
+  })
+}
+
+async function authorizeProject() {
+  syncBusy.value = true
+  syncError.value = ''
+  try { await loginForProjectSync() }
+  catch { syncError.value = '无法打开 GitHub 授权，请重试。'; syncBusy.value = false }
+}
 if (typeof route.query.sync === 'string') {
   const parsed = parseSyncCode(route.query.sync)
   if (parsed) incoming.value = parsed
@@ -264,7 +312,7 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
 
   <section id="backup" class="card" aria-labelledby="backup-title">
     <h2 id="backup-title">备份与恢复</h2>
-    <p class="hint">数据只保存在这台设备的浏览器里。换手机、清理浏览器之前请先备份。上次备份：{{ preferences.backupAt ? formatTime(preferences.backupAt) : '从未备份' }}。</p>
+    <p class="hint">本机词库保存在浏览器中。换手机、清理浏览器之前可以导出备份。上次备份：{{ preferences.backupAt ? formatTime(preferences.backupAt) : '从未备份' }}。</p>
     <label class="field"><span class="label">备份口令（可选，至少 12 个字符；恢复加密备份时也填在这里）</span><input v-model="password" type="password" autocomplete="new-password"></label>
     <div class="actions">
       <button type="button" class="primary" @click="download">下载备份</button>
@@ -290,7 +338,23 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
 
   <section id="sync" class="card" aria-labelledby="sync-title">
     <h2 id="sync-title">GitHub 同步</h2>
-    <p class="hint">把词库自动保存到你的 GitHub 仓库里的一个 JSON 文件，多台设备填同一个仓库就能互相同步。公开仓库里的内容任何人都能看到。</p>
+    <p v-if="!projectSyncUrl" class="hint">一键登录服务尚未接入。手动设置可把词库同步到 GitHub 仓库的 JSON 文件。公开仓库中的内容任何人都能查看。</p>
+    <template v-if="projectSyncUrl && !incoming">
+      <p class="hint">默认目标是 linzi126/KotobaOS 的 kotoba-sync.json。GitHub 登录后可自动同步。</p>
+      <div v-if="confirmPublicSync" class="notice" role="region" aria-label="确认公开同步">
+        <p>词库、备注、复习记录和提交历史将保存在公开仓库，任何人都能查看。</p>
+        <div class="actions">
+          <button type="button" class="primary" :disabled="syncBusy" @click="authorizeProject">同意公开并登录 GitHub</button>
+          <button type="button" class="ghost" :disabled="syncBusy" @click="confirmPublicSync = false">取消</button>
+        </div>
+      </div>
+      <div v-else class="actions">
+        <button type="button" class="primary" :disabled="syncBusy || syncStatus.state === 'syncing'"
+          @click="sync.auth === 'project' ? runSync() : (confirmPublicSync = true)">同步到 GitHub</button>
+        <button v-if="sync.auth === 'project' && syncStatus.state === 'error'" type="button" class="ghost"
+          :disabled="syncBusy" @click="confirmPublicSync = true">重新授权</button>
+      </div>
+    </template>
     <div v-if="incoming" class="notice sync-incoming" role="region" aria-label="从同步链接开启">
       <p>要在这台设备上开启同步吗？仓库 <b>{{ incoming.repo }}</b>，文件 {{ incoming.path }}。这台设备上的词库会和 GitHub 上的合并，不会丢失。</p>
       <div class="actions">
@@ -298,8 +362,8 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
         <button type="button" class="ghost" @click="incoming = undefined">不用了</button>
       </div>
     </div>
-    <details :open="!syncOn && !incoming">
-      <summary>{{ syncOn ? '修改同步设置' : '设置步骤' }}</summary>
+    <details v-if="sync.auth !== 'project'" :open="!projectSyncUrl && !syncOn && !incoming">
+      <summary>{{ projectSyncUrl ? '手动令牌设置' : syncOn ? '修改同步设置' : '设置步骤' }}</summary>
       <ol class="plain-list small">
         <li>在 GitHub 新建一个仓库（公开或私有都可以），或用已有的仓库。</li>
         <li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → 新建 Fine-grained 访问令牌</a>：只选这个仓库，权限 Repository permissions → Contents 选「Read and write」。</li>
@@ -312,23 +376,26 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
       </div>
       <label class="field"><span class="label">访问令牌</span><input v-model.trim="sync.token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
       <label class="check"><input v-model="sync.auto" type="checkbox"> 自动同步（打开应用、改动后、每 5 分钟、切到后台时）</label>
-      <div class="actions"><button type="button" class="primary" @click="saveSync">{{ syncOn ? '保存并同步' : '开始同步' }}</button></div>
-      <p v-if="syncError" class="notice error" role="alert">{{ syncError }}</p>
+      <div class="actions"><button type="button" class="primary" :disabled="syncBusy" @click="saveSync()">{{ syncOn ? '保存并同步' : '开始同步' }}</button></div>
     </details>
+    <p v-if="syncError" class="notice error" role="alert">{{ syncError }}</p>
     <template v-if="syncOn">
       <p class="sync-status" :class="syncStatus.state" role="status">
         <span class="dot" aria-hidden="true"></span>
         {{ syncStatus.state === 'syncing' ? '正在同步…' : syncStatus.message || '已开启同步。' }}
         <small v-if="syncStatus.at" class="muted">（{{ formatTime(syncStatus.at) }}）</small>
       </p>
-      <div class="actions">
-        <button type="button" :disabled="syncStatus.state === 'syncing'" @click="runSync">立即同步</button>
-        <a class="button ghost" :href="`https://github.com/${sync.repo}/commits/${sync.branch}/${sync.path}`" target="_blank" rel="noopener">在 GitHub 查看历史</a>
-        <button type="button" class="ghost" @click="undoSync">撤销上次同步拉取的改动</button>
-        <button type="button" class="ghost danger" @click="stopSync">停止同步</button>
-      </div>
-      <p v-if="syncUndoMessage" class="hint" role="status">{{ syncUndoMessage }}</p>
-      <div class="sync-share">
+      <component :is="sync.auth === 'project' ? 'details' : 'div'">
+        <summary v-if="sync.auth === 'project'">同步管理</summary>
+        <div class="actions">
+          <button v-if="sync.auth !== 'project'" type="button" :disabled="syncStatus.state === 'syncing' || syncBusy" @click="runSync">立即同步</button>
+          <a class="button ghost" :href="`https://github.com/${sync.repo}/commits/${sync.branch}/${sync.path}`" target="_blank" rel="noopener">在 GitHub 查看历史</a>
+          <button type="button" class="ghost" @click="undoSync">撤销上次同步拉取的改动</button>
+          <button type="button" class="ghost danger" :disabled="syncBusy" @click="stopSync">停止同步</button>
+        </div>
+        <p v-if="syncUndoMessage" class="hint" role="status">{{ syncUndoMessage }}</p>
+      </component>
+      <div v-if="link" class="sync-share">
         <h3>在其他设备上同步</h3>
         <p class="hint">在手机上扫二维码，或把链接发给自己，在另一台设备打开，点「开启同步」就行，不用再填令牌。链接里带着访问令牌，只发给自己。</p>
         <div class="actions">
@@ -338,7 +405,7 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
         <!-- eslint-disable-next-line vue/no-v-html -- 二维码 SVG 由本地库生成 -->
         <div v-if="qrSvg" class="sync-qr" role="img" aria-label="同步链接二维码" v-html="qrSvg"></div>
       </div>
-      <p class="hint">同步会合并两边的数据：同一条表达取最后修改的版本；在一台设备上删除的，其他设备同步后也会删除。GitHub 保留每次同步的历史版本。停止同步只删除本机的令牌，GitHub 上的文件保留。</p>
+      <p class="hint">同步按最后修改时间合并，删除也会同步。停止同步后，GitHub 上的文件及提交历史仍可查看。</p>
     </template>
   </section>
 

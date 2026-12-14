@@ -10,6 +10,11 @@ let again = false
 let timer: number | undefined
 let started = false
 
+export async function waitForSync() {
+  clearTimeout(timer)
+  await running
+}
+
 function describe(result: SyncResult) {
   const pulled = [result.added && `新增 ${result.added}`, result.updated && `更新 ${result.updated}`, result.removed && `删除 ${result.removed}`].filter(Boolean)
   return (pulled.length ? '从 GitHub 合并：' + pulled.join('，') + '。' : '') + (result.pushed ? '已保存到 GitHub。' : '已是最新。')
