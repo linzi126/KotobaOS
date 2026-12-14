@@ -49,6 +49,7 @@ async function boot() {
     await dropEnglish()
   } catch { /* 读取失败时界面会显示错误说明 */ }
   startStore()
+  void import('./sync-runner').then(module => module.startAutoSync())
   createApp(App).use(router).mount('#app')
   rememberVersion()
 }

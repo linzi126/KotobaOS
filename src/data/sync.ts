@@ -1,0 +1,228 @@
+// GitHub 同步：把本机词库保存成仓库里的一个 JSON 文件，多台设备通过它合并。
+// 只用 GitHub 的 Contents API（浏览器直接调用），访问令牌只存在本机 localStorage，不进同步文件、不进备份、不写日志。
+import { z } from 'zod'
+import { canonical, exportBackup, parseBackup, type Backup } from './backup'
+import { db, type KotobaDB } from './db'
+import type { Entry, ReviewLog, Scene } from './schema'
+
+export type SyncConfig = { repo: string; branch: string; path: string; token: string; auto: boolean }
+type Table = 'scenes' | 'entries' | 'reviewLog'
+type Row = Scene | Entry | ReviewLog
+/** 删除记录：id → 删除时间。另一台设备据此删除同一条记录。 */
+export type Tombstones = Record<Table, Record<string, string>>
+type SyncState = { sha?: string; hash?: string; at?: string; base: Record<Table, string[]>; deleted: Tombstones }
+type SyncUndo = { at: string; added: Record<Table, string[]>; replaced: Record<Table, Row[]>; removed: Record<Table, Row[]> }
+export type SyncResult = { added: number; updated: number; removed: number; pushed: boolean }
+
+const tables: Table[] = ['scenes', 'entries', 'reviewLog']
+const configKey = 'kotoba-github-sync'
+export const syncFormat = 'kotoba-os-sync'
+const empty = <T>(make: () => T) => ({ scenes: make(), entries: make(), reviewLog: make() })
+
+const configSchema = z.object({
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u, '仓库格式应为「用户名/仓库名」'),
+  branch: z.string().trim().min(1).default('main'),
+  path: z.string().trim().min(1).regex(/^[^/].*\.json$/u, '文件路径应以 .json 结尾，不以 / 开头').default('kotoba-sync.json'),
+  token: z.string().trim().min(10, '请填写访问令牌'),
+  auto: z.boolean().default(true),
+})
+const tombstoneSchema = z.record(z.string(), z.string())
+const fileSchema = z.object({
+  format: z.literal(syncFormat),
+  version: z.literal(1),
+  savedAt: z.string(),
+  backup: z.unknown(),
+  deleted: z.object({ scenes: tombstoneSchema, entries: tombstoneSchema, reviewLog: tombstoneSchema }),
+})
+
+export function loadSyncConfig(): SyncConfig | undefined {
+  try {
+    const parsed = configSchema.safeParse(JSON.parse(localStorage.getItem(configKey) ?? 'null'))
+    return parsed.success ? parsed.data : undefined
+  } catch { return undefined }
+}
+export function saveSyncConfig(value: SyncConfig) {
+  const parsed = configSchema.safeParse(value)
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? '同步设置不完整。')
+  localStorage.setItem(configKey, JSON.stringify(parsed.data))
+  return parsed.data
+}
+/** 停止同步：删除本机保存的令牌和同步状态（GitHub 上的文件保留）。 */
+export async function clearSync(database = db) {
+  localStorage.removeItem(configKey)
+  await database.settings.delete('sync-state')
+}
+
+// —— GitHub Contents API ——
+type Fetch = typeof fetch
+const api = (config: SyncConfig) => `https://api.github.com/repos/${config.repo}/contents/${config.path.split('/').map(encodeURIComponent).join('/')}`
+const headers = (config: SyncConfig, accept = 'application/vnd.github+json') => ({ Accept: accept, Authorization: 'Bearer ' + config.token, 'X-GitHub-Api-Version': '2022-11-28' })
+
+function explain(status: number, action: string) {
+  if (status === 401) return new Error('GitHub 访问令牌无效或已过期，请重新生成。')
+  if (status === 403) return new Error('访问令牌没有这个仓库的「Contents 读写」权限，或请求太频繁。')
+  if (status === 404) return new Error('找不到仓库或分支。请检查仓库名、分支，以及令牌是否授权了这个仓库。')
+  return new Error(`GitHub ${action}失败（${status}），稍后会自动重试。`)
+}
+
+function decodeBase64(text: string) {
+  const binary = atob(text.replace(/\s/gu, ''))
+  return new TextDecoder().decode(Uint8Array.from(binary, char => char.charCodeAt(0)))
+}
+function encodeBase64(text: string) {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
+
+async function readRemote(config: SyncConfig, fetcher: Fetch): Promise<{ sha: string; text: string } | undefined> {
+  const url = api(config) + '?ref=' + encodeURIComponent(config.branch)
+  const response = await fetcher(url, { headers: headers(config), cache: 'no-store' })
+  if (response.status === 404) return undefined
+  if (!response.ok) throw explain(response.status, '读取')
+  const body = await response.json() as { sha: string; content?: string; encoding?: string }
+  if (body.encoding === 'base64' && body.content) return { sha: body.sha, text: decodeBase64(body.content) }
+  // 超过 1 MB 的文件要单独取原文。
+  const raw = await fetcher(url, { headers: headers(config, 'application/vnd.github.raw'), cache: 'no-store' })
+  if (!raw.ok) throw explain(raw.status, '读取')
+  return { sha: body.sha, text: await raw.text() }
+}
+
+class Conflict extends Error {}
+
+async function writeRemote(config: SyncConfig, text: string, sha: string | undefined, message: string, fetcher: Fetch) {
+  const response = await fetcher(api(config), {
+    method: 'PUT',
+    headers: { ...headers(config), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, content: encodeBase64(text), branch: config.branch, ...(sha ? { sha } : {}) }),
+  })
+  if (response.status === 409 || response.status === 422) throw new Conflict()
+  if (!response.ok) throw explain(response.status, '保存')
+  return ((await response.json()) as { content: { sha: string } }).content.sha
+}
+
+// —— 合并 ——
+const stamp = (row: Row) => ('updatedAt' in row ? row.updatedAt : undefined) ?? row.createdAt
+
+async function readState(database: KotobaDB): Promise<SyncState> {
+  const row = await database.settings.get('sync-state')
+  return (row?.value as SyncState | undefined) ?? { base: empty(() => []), deleted: empty(() => ({})) }
+}
+
+/**
+ * 把 GitHub 上的数据合并进本机：本机没有的加入；同一条取更新时间较新的；
+ * 别的设备删掉的（且本机之后没再改过）删除。记下撤销信息，可以用「撤销上次同步」还原。
+ */
+async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string) {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+    const undo: SyncUndo = { at: now, added: empty(() => []), replaced: empty(() => []), removed: empty(() => []) }
+    const result = { added: 0, updated: 0, removed: 0 }
+    for (const name of tables) {
+      const table = database.table<Row, string>(name)
+      // 删除之后在别的设备上又改过的，以改过的为准。
+      const rows = (backup[name] as Row[]).filter(row => !deleted[name][row.id] || stamp(row) > deleted[name][row.id]!)
+      const current = await table.bulkGet(rows.map(row => row.id))
+      const writes: Row[] = []
+      rows.forEach((row, index) => {
+        const existing = current[index]
+        if (!existing) { writes.push(row); undo.added[name].push(row.id); result.added++ }
+        else if (canonical(existing) !== canonical(row) && stamp(row) > stamp(existing)) { writes.push(row); undo.replaced[name].push(existing); result.updated++ }
+      })
+      await table.bulkPut(writes)
+      const ids = Object.keys(deleted[name])
+      const doomed = (await table.bulkGet(ids)).filter((row): row is Row => Boolean(row) && stamp(row!) <= deleted[name][row!.id]!)
+      await table.bulkDelete(doomed.map(row => row.id))
+      undo.removed[name] = doomed
+      result.removed += doomed.length
+    }
+    if (result.added || result.updated || result.removed) await database.settings.put({ id: 'sync-undo', value: undo })
+    return result
+  })
+}
+
+/** 撤销上次同步拉取的改动。恢复的记录更新时间改为现在，下次同步时以本机为准。 */
+export async function undoLastSync(database: KotobaDB = db, now = new Date()) {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+    const row = await database.settings.get('sync-undo')
+    if (!row) return false
+    const undo = row.value as SyncUndo
+    const time = now.toISOString()
+    const touch = (item: Row) => ('updatedAt' in item ? { ...item, updatedAt: time } : item)
+    for (const name of tables) {
+      const table = database.table<Row, string>(name)
+      await table.bulkDelete(undo.added[name])
+      await table.bulkPut([...undo.replaced[name], ...undo.removed[name]].map(touch))
+    }
+    await database.settings.delete('sync-undo')
+    const state = await readState(database)
+    for (const name of tables) for (const item of undo.removed[name]) delete state.deleted[name][item.id]
+    await database.settings.put({ id: 'sync-state', value: state })
+    return true
+  })
+}
+
+async function digest(text: string) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * 同步一次：读 GitHub 上的文件 → 合并进本机（包括删除）→ 把本机数据写回去。
+ * 内容没变时不写；写入时别的设备刚好也写了，就重新读一遍再合并（最多 3 次）。
+ */
+export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetcher: Fetch = fetch, now = new Date()): Promise<SyncResult> {
+  const total: SyncResult = { added: 0, updated: 0, removed: 0, pushed: false }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const time = now.toISOString()
+    const state = await readState(database)
+    const remote = await readRemote(config, fetcher)
+
+    // 本机自上次同步以来删掉的记录。
+    const deleted: Tombstones = { scenes: { ...state.deleted.scenes }, entries: { ...state.deleted.entries }, reviewLog: { ...state.deleted.reviewLog } }
+    const before = await exportBackup(database)
+    for (const name of tables) {
+      const present = new Set(before[name].map(row => row.id))
+      for (const id of state.base[name]) if (!present.has(id)) deleted[name][id] ??= time
+    }
+
+    let remoteHash = remote ? state.hash : undefined
+    if (remote && remote.sha !== state.sha) {
+      let parsed: z.infer<typeof fileSchema>
+      try { parsed = fileSchema.parse(JSON.parse(remote.text)) } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。可以换一个文件路径。') }
+      const backup = parseBackup(parsed.backup)
+      remoteHash = await digest(canonical({ backup: { ...backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
+      for (const name of tables) for (const [id, at] of Object.entries(parsed.deleted[name])) if (!deleted[name][id] || at > deleted[name][id]!) deleted[name][id] = at
+      const result = await applyRemote(backup, deleted, database, time)
+      total.added += result.added
+      total.updated += result.updated
+      total.removed += result.removed
+    }
+
+    const local = await exportBackup(database)
+    // 合并后本机还在的记录（删除之后又改过或重新加入的）不再算删除。
+    for (const name of tables) for (const row of local[name] as Row[]) delete deleted[name][row.id]
+    const content = { backup: { ...local, exportedAt: '' }, deleted }
+    const hash = await digest(canonical(content))
+    const base = { scenes: local.scenes.map(row => row.id), entries: local.entries.map(row => row.id), reviewLog: local.reviewLog.map(row => row.id) }
+    let sha = remote?.sha
+    if (hash !== remoteHash) {
+      const file = { format: syncFormat, version: 1, savedAt: time, backup: local, deleted }
+      try {
+        sha = await writeRemote(config, JSON.stringify(file, null, 1) + '\n',
+          remote?.sha, `Kotoba 同步：${local.entries.length} 条表达（${time.slice(0, 16).replace('T', ' ')} UTC）`, fetcher)
+      } catch (error) {
+        if (error instanceof Conflict) continue
+        throw error
+      }
+      total.pushed = true
+    }
+    await database.settings.put({ id: 'sync-state', value: { sha, hash, at: time, base, deleted } satisfies SyncState })
+    return total
+  }
+  throw new Error('GitHub 上的文件一直在被其他设备修改，请稍后再同步。')
+}
+
+export async function lastSyncAt(database = db) {
+  return (await readState(database)).at
+}

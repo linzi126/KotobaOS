@@ -24,8 +24,10 @@ IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`�
 | `restore-undo` | 最近一次恢复备份前被覆盖或新增的内容，用来撤销 |
 | `english-dropped`、`english-undo` | 启动时一次性去掉旧版留下的英文（「（英）」开头的意思、备注里「英：」开头的行），原值存在 english-undo，设置里可以还原 |
 | `jlpt-undo` | 最近一次从 JLPT 词库加入的新条目 ID，以及合并前的原条目，用来撤销 |
+| `sync-state` | GitHub 同步状态：上次同步时文件的 sha、内容哈希、时间，上次同步时本机有哪些 ID（用来发现本机删除），以及删除记录 |
+| `sync-undo` | 最近一次同步从 GitHub 拉下来时新增、覆盖、删除的内容，用来撤销 |
 
-应用不保存任何 AI 密钥；旧版本留下的 localStorage `kotoba-ai` 在启动时删除。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-form-reply`（手动填写）、`kotoba-chat-meaning-reply`（批量补中文）。
+GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStorage `kotoba-github-sync`，不进数据库、备份和同步文件。应用不保存任何 AI 密钥；旧版本留下的 localStorage `kotoba-ai` 在启动时删除。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-form-reply`（手动填写）、`kotoba-chat-meaning-reply`（批量补中文）。
 
 ## 版本与迁移
 
@@ -61,3 +63,22 @@ IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`�
 - 读取旧版 v1 备份时，先用 `convertLegacy` 转换。
 - 可选加密：PBKDF2-SHA256 600,000 轮派生 AES-GCM-256 密钥，每次导出用随机盐和 IV，口令不保存。
 - 测试：`tests/backup.test.ts`。
+
+## GitHub 同步文件
+
+设置里开启「GitHub 同步」后，词库保存为仓库里的一个 JSON 文件（默认 `kotoba-sync.json`），用 GitHub Contents API 读写，每次写入是一次提交，历史版本都在仓库里。
+
+```json
+{ "format": "kotoba-os-sync", "version": 1, "savedAt": "…",
+  "backup": { "format": "kotoba-os", "version": 2, … },
+  "deleted": { "scenes": { "id": "删除时间" }, "entries": {}, "reviewLog": {} } }
+```
+
+- `backup` 就是备份 v2，读取时同样校验。`deleted` 是删除记录（tombstone）。
+- 同步一次（`src/data/sync.ts` 的 `syncNow`）：
+  1. 对比 `sync-state` 里上次的 ID 列表，找出本机删除的记录，记上删除时间。
+  2. GitHub 上的文件比上次同步时新，就合并进本机（一个事务）：本机没有的加入；同一条取 `updatedAt` 较新的；别的设备删除、且本机之后没再改过的删除。改动存进 `sync-undo`。
+  3. 本机内容和 GitHub 上的不同时才写回（带上 sha；别的设备刚好也写了，返回 409，就从第 1 步重来，最多 3 次）。
+- 删除之后在另一台设备上又改过的记录，以改过的为准，删除记录随之清除。
+- 自动同步（`src/sync-runner.ts`）：打开应用时、改动后 15 秒、每 5 分钟（页面可见时）、切到后台时。
+- 测试：`tests/sync.test.ts`、`tests/e2e/sync.spec.ts`（拦截 api.github.com 的假 GitHub）。

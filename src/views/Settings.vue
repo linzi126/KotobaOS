@@ -14,6 +14,8 @@ import {
 } from '../pwa'
 import { entries, scenes } from '../store'
 import { setTheme, theme, themeLabels, type Theme } from '../theme'
+import { clearSync, loadSyncConfig, saveSyncConfig, undoLastSync, type SyncConfig } from '../data/sync'
+import { runSync, startAutoSync, syncStatus } from '../sync-runner'
 
 // —— 学习 ——
 const dailyNew = ref(preferences.dailyNew)
@@ -75,6 +77,32 @@ async function applyBatch() {
 async function undoBatch() {
   const count = await undoMeanings()
   batchMessage.value = count ? `已撤销 ${count} 条。` : '没有可撤销的补全。'
+}
+
+// —— GitHub 同步 ——
+const savedSync = loadSyncConfig()
+const sync = ref<SyncConfig>(savedSync ?? { repo: '', branch: 'main', path: 'kotoba-sync.json', token: '', auto: true })
+const syncOn = ref(Boolean(savedSync))
+const syncError = ref('')
+const syncUndoMessage = ref('')
+async function saveSync() {
+  syncError.value = ''
+  try {
+    sync.value = saveSyncConfig(sync.value)
+    syncOn.value = true
+    startAutoSync()
+    await runSync()
+  } catch (error) { syncError.value = error instanceof Error ? error.message : '同步设置不完整。' }
+}
+async function stopSync() {
+  await clearSync()
+  sync.value = { ...sync.value, token: '' }
+  syncOn.value = false
+  syncStatus.state = 'off'
+  syncStatus.message = ''
+}
+async function undoSync() {
+  syncUndoMessage.value = await undoLastSync() ? '已撤销上次同步拉取的改动。' : '没有可撤销的同步。'
 }
 
 // —— 备份 ——
@@ -231,6 +259,43 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
       浏览器持久存储：{{ persisted === undefined ? '不支持' : persisted ? '已开启（浏览器不会自动清理数据）' : '未开启' }}
       <button v-if="persisted === false" type="button" class="link" @click="requestPersist">申请开启</button>
     </p>
+  </section>
+
+  <section id="sync" class="card" aria-labelledby="sync-title">
+    <h2 id="sync-title">GitHub 同步</h2>
+    <p class="hint">把词库自动保存到你的 GitHub 仓库里的一个 JSON 文件，多台设备填同一个仓库就能互相同步。公开仓库里的内容任何人都能看到。</p>
+    <details :open="!syncOn">
+      <summary>{{ syncOn ? '修改同步设置' : '设置步骤' }}</summary>
+      <ol class="plain-list small">
+        <li>在 GitHub 新建一个仓库（公开或私有都可以），或用已有的仓库。</li>
+        <li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → 新建 Fine-grained 访问令牌</a>：只选这个仓库，权限 Repository permissions → Contents 选「Read and write」。</li>
+        <li>把仓库名和令牌填在下面。令牌只保存在这台设备的浏览器里，不会写进同步文件或备份。</li>
+      </ol>
+      <label class="field"><span class="label">仓库（用户名/仓库名）</span><input v-model.trim="sync.repo" placeholder="例如：linzi126/zhanggao-data" autocomplete="off" spellcheck="false"></label>
+      <div class="inline-fields">
+        <label class="field grow"><span class="label">分支</span><input v-model.trim="sync.branch" autocomplete="off" spellcheck="false"></label>
+        <label class="field grow"><span class="label">文件路径</span><input v-model.trim="sync.path" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label class="field"><span class="label">访问令牌</span><input v-model.trim="sync.token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+      <label class="check"><input v-model="sync.auto" type="checkbox"> 自动同步（打开应用、改动后、每 5 分钟、切到后台时）</label>
+      <div class="actions"><button type="button" class="primary" @click="saveSync">{{ syncOn ? '保存并同步' : '开始同步' }}</button></div>
+      <p v-if="syncError" class="notice error" role="alert">{{ syncError }}</p>
+    </details>
+    <template v-if="syncOn">
+      <p class="sync-status" :class="syncStatus.state" role="status">
+        <span class="dot" aria-hidden="true"></span>
+        {{ syncStatus.state === 'syncing' ? '正在同步…' : syncStatus.message || '已开启同步。' }}
+        <small v-if="syncStatus.at" class="muted">（{{ formatTime(syncStatus.at) }}）</small>
+      </p>
+      <div class="actions">
+        <button type="button" :disabled="syncStatus.state === 'syncing'" @click="runSync">立即同步</button>
+        <a class="button ghost" :href="`https://github.com/${sync.repo}/commits/${sync.branch}/${sync.path}`" target="_blank" rel="noopener">在 GitHub 查看历史</a>
+        <button type="button" class="ghost" @click="undoSync">撤销上次同步拉取的改动</button>
+        <button type="button" class="ghost danger" @click="stopSync">停止同步</button>
+      </div>
+      <p v-if="syncUndoMessage" class="hint" role="status">{{ syncUndoMessage }}</p>
+      <p class="hint">同步会合并两边的数据：同一条表达取最后修改的版本；在一台设备上删除的，其他设备同步后也会删除。GitHub 保留每次同步的历史版本。停止同步只删除本机的令牌，GitHub 上的文件保留。</p>
+    </template>
   </section>
 
   <section class="card" aria-labelledby="look-title">

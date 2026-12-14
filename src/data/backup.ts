@@ -64,7 +64,8 @@ export async function exportBackup(database = db): Promise<Backup> {
 type Plan = { add: number; same: number; newer: number; older: number }
 export type RestorePreview = Record<'scenes' | 'entries' | 'reviewLog', Plan>
 
-function canonical(row: object) {
+/** 键排序后的 JSON，用来判断两条记录内容是否相同。 */
+export function canonical(row: object) {
   return JSON.stringify(row, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)
 }

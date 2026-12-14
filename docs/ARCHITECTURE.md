@@ -17,6 +17,7 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 | `src/data/speech.ts` | 系统语音与 Google 在线朗读 |
 | `src/data/chat-ai.ts`、`components/ChatAiPanel.vue` | AI 聊天补全：生成提示词，解析和校验粘贴回来的 JSON，按原文或读音配对后合并 |
 | `src/data/backup.ts`、`backup-crypto.ts` | 备份 v2 导出、预览、合并、撤销，可选加密 |
+| `src/data/sync.ts`、`src/sync-runner.ts` | GitHub 同步：读写仓库里的同步文件、合并（含删除记录）、撤销；自动同步的时机 |
 | `src/data/settings.ts` | 偏好（IndexedDB）；启动时清除旧版保存的 API Key |
 | `src/store.ts` | 用 liveQuery 订阅 entries 和 scenes，供各页面共享 |
 | `src/views/` | 页面：场景地图、收录、复习、词库、JLPT 词库、场景、演练、条目、设置、旧版收件箱 |

@@ -494,3 +494,9 @@ small.pre { display: block; margin-top: .2rem; }
 }
 .sheet-block h3 .source { margin-left: .5rem; padding: .02rem .4rem; border-radius: 6px; background: var(--surface-2); font-size: .7rem; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .sheet-block h4 { margin: .6rem 0 .2rem; font-size: .76rem; font-weight: 600; color: var(--muted); }
+.sync-status { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; margin: .6rem 0 0; }
+.sync-status .dot { margin: 0; background: var(--m-mastered); }
+.sync-status.syncing .dot { background: var(--m-familiar); animation: pulse 1s ease-in-out infinite; }
+.sync-status.error .dot { background: var(--bad); }
+.sync-status.error { color: var(--bad); }
+@keyframes pulse { 50% { opacity: .35; } }
