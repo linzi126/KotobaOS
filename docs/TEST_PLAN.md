@@ -124,7 +124,7 @@ GitHub Pages 正式发布 `78ef7d0`。390px Chromium 隔离会话通过听写中
 
 ## 内置离线日语朗读
 
-48 项 Vitest、23 项 Chromium Playwright 和生产构建通过。单元测试覆盖默认语音选择（无日语语音时用离线引擎、保留有效的已存选择）和语速到 `length_scale` 的换算。`speech.spec.ts` 在 412px 视口模拟语音列表为空，用真实 piper-plus 引擎和 CSS10 模型合成“運用”，验证 Web Audio 播放了 0.3–5 秒且有声的音频、没有交给系统朗读、再次播放复用合成结果；随后断网刷新，从 `kotoba-tts-engine` 缓存再次合成播放成功。另验证可改用系统默认朗读并在刷新后保持选择。Service Worker 改为首次安装即接管页面（`clientsClaim`），第一次下载的引擎即可进入缓存；`pwa-upgrade.spec.ts`、`pwa-legacy.spec.ts` 仍通过。`speech.spec.ts` 重复 4 次均通过。真机下载耗时与手机端合成速度待验证。
+48 项 Vitest、23 项 Chromium Playwright 和生产构建通过。单元测试覆盖默认语音选择（无日语语音时用离线引擎、保留有效的已存选择）和语速到 `length_scale` 的换算。`speech.spec.ts` 在 412px 视口模拟语音列表为空，用真实 piper-plus 引擎和 CSS10 模型合成“運用”，验证 Web Audio 播放了 0.3–8 秒且有声的音频、没有交给系统朗读、再次播放复用合成结果；随后断网刷新，从 `kotoba-tts-engine` 缓存再次合成播放成功。另验证可改用系统默认朗读并在刷新后保持选择。Service Worker 改为首次安装即接管页面（`clientsClaim`），第一次下载的引擎即可进入缓存；`pwa-upgrade.spec.ts`、`pwa-legacy.spec.ts` 仍通过。`speech.spec.ts` 重复 4 次均通过。真机下载耗时与手机端合成速度待验证。
 
 ## 离线朗读没有声音的修复
 
