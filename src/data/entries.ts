@@ -183,23 +183,38 @@ export function filterEntries(entries: Entry[], filter: EntryFilter, sort: Entry
   return result.sort(order[sort])
 }
 
+/** 把 extra 中原来没有的行追加到 note 后面。 */
+export function appendLines(note: string, extra: string) {
+  const lines = note.split('\n').map(line => line.trim()).filter(Boolean)
+  for (const line of extra.split('\n').map(value => value.trim()).filter(Boolean)) {
+    if (!lines.includes(line)) lines.push(line)
+  }
+  return lines.join('\n')
+}
+
 /** 需要补中文意思的表达：没有意思，或只有旧版留下的英文义项。 */
 export function needsMeaning(entry: Pick<Entry, 'meaning'>) {
   return !entry.meaning.trim() || entry.meaning.startsWith('（英）')
 }
 
-type MeaningUndo = { at: string; rows: { id: string; meaning: string; reading: string; note: string }[] }
+type MeaningUndo = { at: string; rows: { id: string; meaning: string; reading: string; note: string; example?: string; exampleMeaning?: string }[] }
 
 /** 批量写入核对过的中文意思（一个事务），并记下原值，可以撤销。 */
-export async function applyMeanings(items: { id: string; meaning: string; reading: string }[], database = db, now = new Date()) {
+export type MeaningPatch = { id: string; meaning: string; reading: string; example?: string; exampleMeaning?: string; note?: string }
+
+/** 批量写入核对过的中文意思；例句只在原来没有时补上，备注追加没有的行。 */
+export async function applyMeanings(items: MeaningPatch[], database = db, now = new Date()) {
   return database.transaction('rw', [database.entries, database.settings], async () => {
     const undo: MeaningUndo = { at: now.toISOString(), rows: [] }
     for (const item of items) {
       const entry = await database.entries.get(item.id)
       if (!entry) continue
-      undo.rows.push({ id: entry.id, meaning: entry.meaning, reading: entry.reading, note: entry.note })
+      undo.rows.push({ id: entry.id, meaning: entry.meaning, reading: entry.reading, note: entry.note, example: entry.example, exampleMeaning: entry.exampleMeaning })
+      const example = entry.example || item.example?.trim() || ''
       await database.entries.put(entrySchema.parse({
         ...entry, meaning: item.meaning.trim(), reading: entry.reading || item.reading.trim(),
+        example, exampleMeaning: entry.example ? entry.exampleMeaning : item.exampleMeaning?.trim() ?? '',
+        note: appendLines(entry.note, item.note ?? '').slice(0, 2000),
         updatedAt: now.toISOString(),
       }))
     }
@@ -215,7 +230,7 @@ export async function undoMeanings(database = db) {
     const undo = row.value as MeaningUndo
     for (const item of undo.rows) {
       const entry = await database.entries.get(item.id)
-      if (entry) await database.entries.put({ ...entry, meaning: item.meaning, reading: item.reading, note: item.note })
+      if (entry) await database.entries.put({ ...entry, meaning: item.meaning, reading: item.reading, note: item.note, example: item.example ?? entry.example, exampleMeaning: item.exampleMeaning ?? entry.exampleMeaning })
     }
     await database.settings.delete('meaning-undo')
     return undo.rows.length

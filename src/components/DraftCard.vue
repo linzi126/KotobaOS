@@ -29,7 +29,7 @@ const scenes = computed(() => sceneNames(value.value.sceneIds))
       <span v-if="!scenes.length" class="pill">未分场景</span>
     </div>
     <p v-if="value.example" class="draft-example" lang="ja">{{ value.example }}<br v-if="value.exampleMeaning"><span class="muted">{{ value.exampleMeaning }}</span></p>
-    <p v-if="value.note" class="hint">{{ value.note }}</p>
+    <p v-if="value.note" class="hint note-text">{{ value.note }}</p>
     <p v-if="draft.duplicate" class="notice small">词库里已有「{{ draft.duplicate.text }}」<template v-if="draft.duplicate.meaning">（{{ draft.duplicate.meaning }}）</template>，确认后只补上场景和空着的内容。</p>
     <p v-if="draft.message" class="hint" role="status">{{ draft.message }}</p>
     <div class="actions">

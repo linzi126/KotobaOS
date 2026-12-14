@@ -311,7 +311,7 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
   expect(prompt).toContain('会议')
 
   const reply = '好的，以下是结果：\n```json\n' + JSON.stringify({ items: [
-    { text: '見直す', reading: 'みなおす', meaning: '重新审视', kind: 'word', example: '計画を見直す。', exampleMeaning: '重新审视计划。', note: '工作中常用。', scenes: ['会议'] },
+    { text: '見直す', reading: 'みなおす', meaning: '重新审视', kind: 'word', pos: '他动词·五段', jlpt: 'N2', jlptPoint: '自他动词区别', example: '計画を見直す。', exampleMeaning: '重新审视计划。', examples: [{ ja: '彼を見直した。', zh: '对他刮目相看。' }], note: '工作中常用。', scenes: ['会议'] },
     { text: 'とりいそぎ', reading: 'とりいそぎ', meaning: '先简单（回复）', kind: 'word', example: '取り急ぎご連絡まで。', exampleMeaning: '先简单联系一下。', note: '邮件结尾常用。', scenes: ['邮件・文书'] },
   ] }) + '\n```'
   await page.getByLabel('把 AI 的回复粘贴到这里').fill(reply)
@@ -321,6 +321,10 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
   await expect(card).toContainText('先简单（回复）')
   await expect(card).toContainText('取り急ぎご連絡まで。')
   await expect(card).toContainText('邮件')
+  const kanji = page.getByRole('article', { name: '待确认：見直す' })
+  await expect(kanji).toContainText('词性：他动词·五段')
+  await expect(kanji).toContainText('JLPT N2 · 考点：自他动词区别')
+  await expect(kanji).toContainText('例：彼を見直した。（对他刮目相看。）')
   // 全部补好后提示面板收起，回复框已清空。
   await expect(page.getByLabel('把 AI 的回复粘贴到这里')).toHaveCount(0)
   await page.getByRole('button', { name: '全部确认' }).click()

@@ -3,16 +3,16 @@ import { computed, onMounted, ref, shallowRef } from 'vue'
 import { formatTime } from '../data/app-update'
 import { backupFileName, exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
 import { db } from '../data/db'
-import { applyMeanings, needsMeaning, undoDropEnglish, undoMeanings } from '../data/entries'
+import { applyMeanings, needsMeaning, undoDropEnglish, undoMeanings, type MeaningPatch } from '../data/entries'
 import { preferences, savePreferences, speechModes } from '../data/settings'
 import { speak, systemVoice } from '../data/speech'
-import { chatLimit, matchByText, meaningPrompt, parseMeaningReply } from '../data/chat-ai'
+import { chatLimit, draftPrompt, fillNote, mainExample, matchByText, parseDraftReply } from '../data/chat-ai'
 import ChatAiPanel from '../components/ChatAiPanel.vue'
 import {
   appVersion, applyUpdate, autoUpdate, buildTime, checkForUpdates, lastChecked, setAutoUpdate,
   updateApplying, updateAvailable, updateChecking, type CheckResult,
 } from '../pwa'
-import { entries } from '../store'
+import { entries, scenes } from '../store'
 import { setTheme, theme, themeLabels, type Theme } from '../theme'
 
 // —— 学习 ——
@@ -37,19 +37,24 @@ async function testSpeech() {
 
 // —— AI 聊天补中文意思 ——
 const missing = computed(() => entries.value.filter(needsMeaning))
-const batch = ref<{ id: string; meaning: string; reading: string; text: string; old: string; selected: boolean }[]>([])
+const batch = ref<(MeaningPatch & { text: string; old: string; selected: boolean })[]>([])
 const batchMessage = ref('')
 // 复制提示词给 AI 聊天，粘贴回复后先预览再写入。
 const chatItems = computed(() => missing.value.slice(0, chatLimit))
-const chatPrompt = computed(() => meaningPrompt(chatItems.value.map(entry => ({ text: entry.text, hint: entry.meaning || entry.example }))))
+const chatPrompt = computed(() => draftPrompt(chatItems.value.map(entry => ({ text: entry.text, context: entry.example })), scenes.value.map(scene => scene.name)))
 function applyChat(reply: string, done: () => void) {
   batchMessage.value = ''
   try {
-    const { items } = parseMeaningReply(reply)
+    const { items } = parseDraftReply(reply)
     const find = matchByText(items)
     batch.value = chatItems.value.flatMap(entry => {
       const item = find(entry.text) ?? (entry.reading ? find(entry.reading) : undefined)
-      return item?.meaning.trim() ? [{ id: entry.id, meaning: item.meaning.trim(), reading: item.reading.trim(), text: entry.text, old: entry.meaning, selected: true }] : []
+      if (!item?.meaning.trim()) return []
+      const example = mainExample(item)
+      return [{
+        id: entry.id, meaning: item.meaning.trim(), reading: item.reading.trim(), example: example.ja, exampleMeaning: example.zh,
+        note: fillNote(item, entry.example || example.ja), text: entry.text, old: entry.meaning, selected: true,
+      }]
     })
     batchMessage.value = batch.value.length ? `对上了 ${batch.value.length} 条，请核对后写入。` : '回复里的日语和待补的表达对不上。'
     if (batch.value.length) done()
@@ -177,7 +182,7 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
     <p class="hint">在收录页或这里点「复制提示词」，粘贴到 Claude、ChatGPT 等 AI 聊天里，再把回复粘贴回来即可。应用自己不会联网发送内容。</p>
     <div v-if="missing.length || batch.length || batchMessage || englishDropped" class="sub-section">
       <h3>批量补中文意思</h3>
-      <p class="hint">{{ missing.length }} 条表达还没有中文意思。每次处理 {{ chatLimit }} 条，核对后再写入，可以撤销。</p>
+      <p class="hint">{{ missing.length }} 条表达还没有中文意思。AI 会同时给出词性、JLPT 考点和常用例句（原来没有例句的才补上）。每次处理 {{ chatLimit }} 条，核对后再写入，可以撤销。</p>
       <ChatAiPanel v-if="missing.length" :prompt="chatPrompt" :count="chatItems.length" storage-key="kotoba-chat-meaning-reply"
         apply-label="生成预览" @apply="applyChat" />
       <div class="actions">
@@ -190,7 +195,10 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
           <tr v-for="item in batch" :key="item.id">
             <td><input v-model="item.selected" type="checkbox" :aria-label="'写入 ' + item.text"></td>
             <td lang="ja">{{ item.text }}<br><small class="muted">{{ item.reading }}</small></td>
-            <td><input v-model="item.meaning" :aria-label="item.text + ' 的中文意思'"><small v-if="item.old" class="muted">原：{{ item.old }}</small></td>
+            <td>
+              <input v-model="item.meaning" :aria-label="item.text + ' 的中文意思'"><small v-if="item.old" class="muted">原：{{ item.old }}</small>
+              <small v-if="item.note" class="muted pre">{{ item.note }}</small>
+            </td>
           </tr>
         </tbody>
       </table>

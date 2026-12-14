@@ -20,7 +20,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/prepare.test.ts` | 自动整理（离线）、场景推测、合并重复；LDream 词典分桶 |
 | `tests/jlpt-deck.test.ts` | JLPT 词库数据完整性；加入学习、合并、撤销、保留已复习 |
 | `tests/backup.test.ts` | 备份 v2 往返、较新版本优先、撤销恢复、v1 兼容、加密 |
-| `tests/chat-ai.test.ts` | AI 聊天补全：提示词、JSON 提取与校验、按原文配对、合并规则 |
+| `tests/chat-ai.test.ts` | AI 聊天补全：提示词、JSON 提取与校验、按原文配对、合并规则、词性 / JLPT 考点 / 例句写入备注 |
 | `tests/speech.test.ts` | 日语语音识别、Google 朗读地址和切分、假名转换 |
 | `tests/app-update.test.ts` | 更新提示与更新日志解析 |
 | `tests/e2e/core.spec.ts` | 场景地图、收录、草稿、复习、演练、自动整理、AI 聊天补全、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库 |
@@ -31,7 +31,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 ## 2026-12-14 结果（重写版 + JLPT 词库）
 
 - `vue-tsc --noEmit`、`npm run build` 通过。
-- Vitest：9 个文件，40 项全部通过。
+- Vitest：9 个文件，41 项全部通过。
 - 预缓存 103 个文件，共约 4.6 MB（JMdict 去掉英文、移除 Anthropic SDK 后从约 9.8 MB 降下来）。
 - Playwright：15 项全部通过（Chromium，桌面和 360px 手机视口）。
 

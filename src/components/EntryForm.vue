@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { findSame, guessKind, type FormValue } from '../data/entries'
+import { appendLines, findSame, guessKind, type FormValue } from '../data/entries'
 import { suggestReading } from '../data/reading'
 import { lookupJlpt, type JlptEntry } from '../data/jlpt'
 import { entryKinds, kindLabels, type Entry, type EntryKind } from '../data/schema'
-import { draftPrompt, matchByText, parseDraftReply } from '../data/chat-ai'
+import { draftPrompt, fillNote, mainExample, matchByText, parseDraftReply } from '../data/chat-ai'
 import { scenes } from '../store'
 import { mojiUrl } from '../data/moji'
 import ChatAiPanel from './ChatAiPanel.vue'
@@ -93,10 +93,10 @@ function applyChat(reply: string, done: () => void) {
     if (!form.reading && result.reading) { form.reading = result.reading; touched.reading = true }
     if (!form.meaning) form.meaning = result.meaning
     if (!touched.kind && result.kind) form.kind = result.kind
-    if (!form.example && result.example) { form.example = result.example; form.exampleMeaning = result.exampleMeaning }
-    else if (!form.exampleMeaning && result.exampleMeaning) form.exampleMeaning = result.exampleMeaning
-    if (!form.note && result.note) form.note = result.note
-    else if (result.note && !form.note.includes(result.note)) form.note = form.note + '\n' + result.note
+    const example = mainExample(result)
+    if (!form.example && example.ja) { form.example = example.ja; form.exampleMeaning = example.zh }
+    else if (!form.exampleMeaning && form.example === example.ja) form.exampleMeaning = example.zh
+    form.note = appendLines(form.note, fillNote(result, form.example)).slice(0, 2000)
     if (form.example || form.note) more.value = true
     aiMessage.value = '已补全空白项，请核对后保存。'
     chatOpen.value = false
