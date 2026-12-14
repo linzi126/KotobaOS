@@ -4,9 +4,11 @@ import { liveQuery } from 'dexie'
 import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EntryForm from '../components/EntryForm.vue'
+import SceneChips from '../components/SceneChips.vue'
+import SpeakButton from '../components/SpeakButton.vue'
 import { db } from '../data/db'
 import { deleteEntry, patchEntry, resetProgress, updateEntry, type FormValue } from '../data/entries'
-import type { Entry, ReviewLog } from '../data/schema'
+import { kindLabels, type Entry, type ReviewLog } from '../data/schema'
 import { mastery, masteryLabels, ratings } from '../data/srs'
 
 const route = useRoute()
@@ -19,6 +21,8 @@ const busy = ref(false)
 const confirmDelete = ref(false)
 const confirmReset = ref(false)
 const formKey = ref(0)
+// 平时只看卡片，点「编辑」才显示表单。
+const editing = ref(false)
 
 const subscription = liveQuery(() => db.entries.get(id)).subscribe(value => { entry.value = value ?? null })
 const logSubscription = liveQuery(() => db.reviewLog.where('entryId').equals(id).reverse().sortBy('createdAt')).subscribe(value => { history.value = value })
@@ -40,6 +44,7 @@ async function save(value: FormValue) {
   try {
     await updateEntry(id, value)
     message.value = '已保存。'
+    editing.value = false
   } catch (error) {
     message.value = '保存失败：' + (error instanceof Error ? error.message : '未知错误')
   } finally {
@@ -74,7 +79,36 @@ async function remove() {
     </header>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
 
-    <section class="card">
+    <section v-if="!editing" class="card entry-card" aria-label="表达内容">
+      <div class="ec-head">
+        <div class="grow">
+          <p v-if="entry.reading && entry.reading !== entry.text" class="ec-reading" lang="ja">{{ entry.reading }}</p>
+          <p class="ec-text" lang="ja">{{ entry.text }} <SpeakButton :text="entry.text" /></p>
+        </div>
+        <button type="button" class="primary" @click="editing = true; message = ''">编辑</button>
+      </div>
+      <p class="ec-meaning" :class="{ muted: !entry.meaning }">{{ entry.meaning || '还没有中文意思，点「编辑」补上。' }}</p>
+      <div class="ec-tags">
+        <span class="chip small">{{ kindLabels[entry.kind] }}</span>
+        <span class="chip small"><i :class="'dot m-' + mastery(entry.card)"></i>{{ masteryLabels[mastery(entry.card)] }}</span>
+        <SceneChips :ids="entry.sceneIds" link />
+      </div>
+      <div v-if="entry.example" class="ec-block">
+        <h3>例句</h3>
+        <p lang="ja" class="ec-example">{{ entry.example }} <SpeakButton :text="entry.example" /></p>
+        <p v-if="entry.exampleMeaning" class="muted">{{ entry.exampleMeaning }}</p>
+      </div>
+      <div v-if="entry.note" class="ec-block">
+        <h3>备注</h3>
+        <p class="note-text">{{ entry.note }}</p>
+      </div>
+      <p v-if="entry.source" class="hint">来源：{{ entry.source }}</p>
+    </section>
+    <section v-else class="card" aria-label="编辑表达">
+      <div class="section-head ec-edit-head">
+        <h2>编辑</h2>
+        <button type="button" class="ghost" @click="editing = false">取消</button>
+      </div>
       <EntryForm :key="formKey" :initial="initial" :editing-id="id" submit-label="保存修改" :busy="busy" @save="save" />
     </section>
 

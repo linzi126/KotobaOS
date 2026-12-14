@@ -123,9 +123,14 @@ test('自动整理（离线）：多行输入，自动推测场景，确认卡�
   await page.getByLabel('搜索').fill('记录')
   await expect(page.locator('.entry-row')).toHaveCount(1)
   await page.getByRole('link', { name: /議事録/ }).click()
+  // 词条页默认是卡片，点「编辑」才出现表单；保存后回到卡片。
+  await expect(page.getByRole('region', { name: '表达内容' })).toContainText('会议记录')
+  await expect(page.getByLabel('读音')).toHaveCount(0)
+  await page.getByRole('button', { name: '编辑', exact: true }).click()
   await page.getByLabel('读音').fill('ぎじろく')
   await page.getByRole('button', { name: '保存修改' }).click()
   await expect(page.getByText('已保存。')).toBeVisible()
+  await expect(page.getByRole('region', { name: '表达内容' })).toContainText('ぎじろく')
   await page.getByRole('button', { name: '☆ 收藏' }).click()
   await expect(page.getByRole('button', { name: '★ 已收藏' })).toBeVisible()
 

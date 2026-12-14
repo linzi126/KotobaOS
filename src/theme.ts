@@ -6,8 +6,9 @@ export type Theme = keyof typeof themeLabels
 function saved(): Theme {
   try {
     const value = localStorage.getItem('kotoba-theme')
-    return value === 'light' || value === 'dark' ? value : 'system'
-  } catch { return 'system' }
+    // 没选过时默认浅色；选过「跟随系统」「深色」的保留。
+    return value === 'system' || value === 'dark' ? value : 'light'
+  } catch { return 'light' }
 }
 
 export const theme = ref<Theme>(saved())
