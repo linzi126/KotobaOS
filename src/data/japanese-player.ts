@@ -2,7 +2,7 @@
 // 系统没有任何日语语音时默认使用离线引擎，不再把日语交给可能读成中文的系统默认引擎。
 import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { japaneseVoices, playbackFailedHelp, utteranceLang, voiceLabel } from './speech'
-import { offlineDownloadSize, offlineProgress, offlineState, prepareOffline, speakOffline, stopOffline, unlockAudio } from '../tts/offline-speech'
+import { offlineDiagnostics, offlineDownloadSize, offlineProgress, offlineState, prepareOffline, speakOffline, stopOffline, unlockAudio } from '../tts/offline-speech'
 
 export const OFFLINE_VOICE = 'offline'
 export const SYSTEM_DEFAULT_VOICE = 'system'
@@ -69,7 +69,11 @@ export function useJapanesePlayer() {
       unlockAudio()
       speakOffline(text, rate, () => { if (isCurrent()) handlers.onStart() }, isCurrent)
         .then(() => { if (isCurrent()) handlers.onEnd() })
-        .catch(() => { if (isCurrent()) handlers.onError('离线日语引擎无法播放，请联网后重试，或改用系统日语语音。') })
+        .catch(() => {
+          if (!isCurrent()) return
+          const reason = offlineDiagnostics.value.error
+          handlers.onError('离线日语引擎无法播放' + (reason ? '（' + reason + '）' : '') + '。请打开下方“语音诊断”点“测试离线发音”，把结果截图反馈。')
+        })
       return
     }
     if (!synthesis || typeof SpeechSynthesisUtterance === 'undefined') {
