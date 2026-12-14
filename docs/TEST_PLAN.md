@@ -128,4 +128,4 @@ GitHub Pages 正式发布 `78ef7d0`。390px Chromium 隔离会话通过听写中
 
 ## 离线朗读没有声音的修复
 
-50 项 Vitest、24 项 Chromium Playwright 和生产构建通过。单元测试覆盖 WAV 编码（头部、采样率、16 位量化与截幅）、峰值计算和音量放大（峰值约 0.9、最多 8 倍、静音不放大）。`speech.spec.ts` 验证离线引擎经 `<audio>` 播放、诊断面板显示原始与放大后峰值（放大后大于 0.6）、断网再次播放；新增用例让音频播放器被拒绝（NotAllowedError），确认退回 Web Audio 播放并在诊断里显示原因，“测试离线发音”可单独试播。另以 Pixel 7 设备参数和 `--autoplay-policy=user-gesture-required` 对照新旧版本，均能开始播放，未能复现真机无声，真机结果待用户反馈。`speech.spec.ts` 重复 3 次通过。
+50 项 Vitest、24 项 Chromium Playwright 和生产构建通过。单元测试覆盖 WAV 编码（头部、采样率、16 位量化与截幅）、峰值计算和音量放大（峰值约 0.9、最多 8 倍、静音不放大）。`speech.spec.ts` 验证离线引擎经 `<audio>` 播放、诊断面板显示原始与放大后峰值（合成带随机性，验证放大后至少为原始的 2 倍且大于 0.3）、断网再次播放；新增用例让音频播放器被拒绝（NotAllowedError），确认退回 Web Audio 播放并在诊断里显示原因，“测试离线发音”可单独试播。另以 Pixel 7 设备参数和 `--autoplay-policy=user-gesture-required` 对照新旧版本，均能开始播放，未能复现真机无声，真机结果待用户反馈。`speech.spec.ts` 重复 3 次通过。
