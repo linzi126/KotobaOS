@@ -41,3 +41,28 @@ describe('日语朗读选择', () => {
     expect(lengthScaleFor(100)).toBe(0.6)
   })
 })
+
+describe('离线引擎音频', () => {
+  it('生成 16 位单声道 WAV，并计算音量峰值', async () => {
+    const { encodeWav, peakOf } = await import('../src/tts/offline-speech')
+    const samples = new Float32Array([0, 0.5, -1, 2])
+    const view = new DataView(await encodeWav(samples, 22050).arrayBuffer())
+    const ascii = (offset: number) => String.fromCharCode(...new Uint8Array(view.buffer, offset, 4))
+    expect([ascii(0), ascii(8), ascii(12), ascii(36)]).toEqual(['RIFF', 'WAVE', 'fmt ', 'data'])
+    expect(view.getUint32(24, true)).toBe(22050)
+    expect(view.getUint16(22, true)).toBe(1)
+    expect(view.getUint32(40, true)).toBe(8)
+    expect([0, 1, 2, 3].map(i => view.getInt16(44 + i * 2, true))).toEqual([0, 16383, -32768, 32767])
+    expect(peakOf(samples)).toBe(2)
+    expect(peakOf(new Float32Array(10))).toBe(0)
+  })
+
+  it('偏轻的合成音频放大到峰值约 0.9，最多 8 倍，静音和已够响的不变', async () => {
+    const { normalize, peakOf } = await import('../src/tts/offline-speech')
+    expect(peakOf(normalize(new Float32Array([0.2, -0.1])))).toBeCloseTo(0.9, 3)
+    expect(peakOf(normalize(new Float32Array([0.05])))).toBeCloseTo(0.4, 3)
+    expect(peakOf(normalize(new Float32Array([0.5, -0.3])))).toBeCloseTo(0.9, 3)
+    expect(peakOf(normalize(new Float32Array([0.95])))).toBeCloseTo(0.95, 3)
+    expect(peakOf(normalize(new Float32Array([0.001])))).toBeCloseTo(0.001, 3)
+  })
+})
