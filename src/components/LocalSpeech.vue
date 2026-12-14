@@ -52,7 +52,7 @@ watch(() => props.text, () => { stop(); count.value = 0; status.value = '' })
     <label>日语语音<select :value="player.choice.value" @change="player.choose(($event.target as HTMLSelectElement).value)">
       <option v-for="option in player.options.value" :key="option.value" :value="option.value">{{ option.label }}</option>
     </select></label>
-    <label>语速<input v-model.number="rate" type="range" min="0.5" max="1.5" step="0.1"> {{ rate.toFixed(1) }} 倍</label>
+    <label v-if="!player.usesOffline.value">语速<input v-model.number="rate" type="range" min="0.5" max="1.5" step="0.1"> {{ rate.toFixed(1) }} 倍</label>
   </div>
   <label class="check"><input v-model="loop" type="checkbox">循环播放</label>
   <div class="page-actions">
@@ -60,6 +60,7 @@ watch(() => props.text, () => { stop(); count.value = 0; status.value = '' })
     <button v-if="playing" type="button" class="secondary" @click="stop">停止播放</button>
     <p v-if="count" class="muted">已播放 {{ count }} 次</p>
   </div>
+  <p v-if="player.choiceWarning.value" class="notice" role="status">{{ player.choiceWarning.value }}</p>
   <p v-if="player.offlineStatus.value" class="muted" role="status">{{ player.offlineStatus.value }}</p>
   <p v-if="status" role="status">{{ status }}</p>
   <VoiceDiagnostics />

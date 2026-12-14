@@ -199,11 +199,12 @@ onUnmounted(() => {
       <h2>听写</h2>
       <div class="form-grid">
         <label>日语语音<select :value="player.choice.value" @change="player.choose(($event.target as HTMLSelectElement).value)"><option v-for="option in player.options.value" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
-        <label>语速（倍）<input v-model.number="speed" type="range" min="0.5" max="1.5" step="0.05">{{ speed }}</label>
+        <label v-if="!player.usesOffline.value">语速（倍）<input v-model.number="speed" type="range" min="0.5" max="1.5" step="0.05">{{ speed }}</label>
       </div>
       <label v-if="!revealed" class="check"><input v-model="loop" type="checkbox"> 循环播放</label>
       <button class="secondary" type="button" @click="playing ? stopPlayback() : speak()">{{ playing ? '停止播放' : '播放日语' }}</button>
       <p class="muted">本题已播放 {{ plays }} 次</p>
+      <p v-if="player.choiceWarning.value" class="notice" role="status">{{ player.choiceWarning.value }}</p>
       <p v-if="player.offlineStatus.value" class="muted" role="status">{{ player.offlineStatus.value }}</p>
       <p v-if="audioMessage" role="status">{{ audioMessage }}</p>
       <VoiceDiagnostics />

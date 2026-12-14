@@ -75,6 +75,10 @@ test('没有日语语音时默认用内置离线引擎合成并播放日语', as
   await page.context().setOffline(true)
   await page.reload()
   await page.getByRole('combobox', { name: '训练模式' }).selectOption('dictation')
+  // 已缓存：不再提示下载，诊断显示 5/5 个文件在本机。
+  await expect(page.getByText(/正在下载离线日语引擎/)).toHaveCount(0)
+  await page.getByText('语音诊断').click()
+  await expect(page.getByText('本机缓存 5/5 个文件（不再耗流量）')).toBeVisible()
   await page.getByRole('button', { name: '播放日语' }).click()
   await expect(page.getByText('本题已播放 1 次')).toBeVisible({ timeout: 60_000 })
   await page.context().setOffline(false)
@@ -84,6 +88,7 @@ test('可改用系统默认朗读，选择会被记住', async ({ page }) => {
   await emptyVoices(page)
   await openDictation(page)
   await page.getByRole('combobox', { name: '日语语音' }).selectOption('system')
+  await expect(page.getByText(/“系统默认”可能读成中文或没有声音/)).toBeVisible()
   await page.getByRole('button', { name: '播放日语' }).click()
   await expect(page.getByText('本题已播放 1 次')).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { __spokenLangs: string[] }).__spokenLangs)).toEqual(['ja-JP:system'])

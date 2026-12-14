@@ -7,6 +7,24 @@ export const offlineModelPath = 'tts/css10-ja/css10-ja-6lang-fp16.onnx'
 export const offlineDownloadSize = '60～120 MB'
 export const offlineState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 export const offlineProgress = ref(0)
+// 引擎文件（Worker、两个 WASM、模型及其配置）在 kotoba-tts-engine 缓存中的数量。
+export const engineCacheName = 'kotoba-tts-engine'
+export const engineFileCount = 5
+export const cachedEngineFiles = ref<number | undefined>()
+
+export async function checkEngineCache() {
+  try {
+    if (typeof caches === 'undefined') return (cachedEngineFiles.value = 0)
+    if (!(await caches.has(engineCacheName))) return (cachedEngineFiles.value = 0)
+    const keys = await (await caches.open(engineCacheName)).keys()
+    const wanted = /\/(?:assets\/(?:piper\.worker-[^/]+\.js|ort-wasm[^/]*\.wasm|piper_plus_wasm[^/]*\.wasm)|tts\/[^/]+\/[^/]+\.onnx(?:\.json)?)$/
+    return (cachedEngineFiles.value = Math.min(engineFileCount, keys.filter(request => wanted.test(new URL(request.url).pathname)).length))
+  } catch { return (cachedEngineFiles.value = 0) }
+}
+
+export function engineCached() {
+  return (cachedEngineFiles.value ?? 0) >= engineFileCount
+}
 
 type Reply =
   | { id: number; type: 'progress'; progress: number }
@@ -63,7 +81,10 @@ export function prepareOffline() {
   offlineState.value = 'loading'
   offlineProgress.value = 0
   const modelUrl = new URL(offlineModelPath, document.baseURI).href
-  ready = request({ type: 'init', modelUrl }).then(() => { offlineState.value = 'ready' })
+  ready = request({ type: 'init', modelUrl }).then(() => {
+    offlineState.value = 'ready'
+    void checkEngineCache()
+  })
   ready.catch(() => {
     ready = undefined
     offlineState.value = 'error'
@@ -71,10 +92,11 @@ export function prepareOffline() {
   return ready
 }
 
-// 语速 1 倍对应模型推荐的自然语速（length_scale≈1.2）。
+// 语速 1 倍对应正常语速。模型 length_scale 为 1 时偏快，用户反馈 1.2 仍偏快，取 1.4。
+export const naturalLengthScale = 1.4
 export function lengthScaleFor(rate: number) {
   const safe = Math.min(2, Math.max(0.3, rate || 1))
-  return Math.round((1.2 / safe) * 100) / 100
+  return Math.round((naturalLengthScale / safe) * 100) / 100
 }
 
 async function synthesize(text: string, rate: number) {
@@ -85,7 +107,7 @@ async function synthesize(text: string, rate: number) {
   const reply = await request({ type: 'speak', text, lengthScale: lengthScaleFor(rate) })
   if (reply.type !== 'audio') throw new Error('离线引擎没有返回音频')
   const rawPeak = peakOf(reply.samples)
-  const clip = { samples: normalize(reply.samples, rawPeak), sampleRate: reply.sampleRate, rawPeak }
+  const clip = { samples: padSilence(normalize(reply.samples, rawPeak), reply.sampleRate), sampleRate: reply.sampleRate, rawPeak }
   clips.set(key, clip)
   if (clips.size > 30) clips.delete(clips.keys().next().value as string)
   return clip
@@ -125,6 +147,17 @@ export function normalize(samples: Float32Array, peak = peakOf(samples)) {
   const gain = Math.min(8, 0.9 / peak)
   if (gain <= 1) return samples
   return samples.map(value => value * gain)
+}
+
+// 安卓的音频输出空闲时会休眠，开始播放的前零点几秒常被吞掉，单词（约 0.7 秒）几乎听不到。
+// 前面加 0.5 秒、后面加 0.25 秒静音，先唤醒输出再读内容。
+export const leadSeconds = 0.5
+export const tailSeconds = 0.25
+export function padSilence(samples: Float32Array, sampleRate: number) {
+  const lead = Math.round(sampleRate * leadSeconds)
+  const padded = new Float32Array(lead + samples.length + Math.round(sampleRate * tailSeconds))
+  padded.set(samples, lead)
+  return padded
 }
 
 export function peakOf(samples: Float32Array) {
@@ -230,7 +263,7 @@ export async function speakOffline(text: string, rate: number, onStart: () => vo
     note({ step: '合成失败', error: error instanceof Error ? error.message : String(error) })
     throw error
   }
-  const seconds = Math.round((clip.samples.length / clip.sampleRate) * 100) / 100
+  const seconds = Math.round((clip.samples.length / clip.sampleRate - leadSeconds - tailSeconds) * 100) / 100
   const peak = clip.rawPeak
   note({ step: '播放中', seconds, peak, playPeak: peakOf(clip.samples), synthMs: Math.round(performance.now() - began) })
   if (!isCurrent()) return

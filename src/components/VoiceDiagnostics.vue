@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref } from 'vue'
 import { isJapaneseLang } from '../data/speech'
-import { offlineDiagnostics, offlineState, speakOffline, unlockAudio } from '../tts/offline-speech'
+import { cachedEngineFiles, checkEngineCache, engineFileCount, offlineDiagnostics, offlineState, speakOffline, unlockAudio } from '../tts/offline-speech'
 
 type Row = { name: string; lang: string; local: boolean; isDefault: boolean; japanese: boolean }
 const synthesis = typeof window.speechSynthesis !== 'undefined' ? window.speechSynthesis : undefined
@@ -34,7 +34,7 @@ async function testOffline() {
   } finally { testing.value = false }
 }
 
-onMounted(() => { read(); synthesis?.addEventListener('voiceschanged', read) })
+onMounted(() => { read(); void checkEngineCache(); synthesis?.addEventListener('voiceschanged', read) })
 onScopeDispose(() => synthesis?.removeEventListener('voiceschanged', read))
 </script>
 
@@ -45,7 +45,7 @@ onScopeDispose(() => synthesis?.removeEventListener('voiceschanged', read))
       <button type="button" class="secondary" :disabled="testing" @click="testOffline">{{ testing ? '正在测试…' : '测试离线发音' }}</button>
       <p v-if="testResult" role="status">{{ testResult }}</p>
       <ul class="muted">
-        <li>离线引擎：{{ { idle: '未加载', loading: '下载中', ready: '已就绪', error: '加载失败' }[offlineState] }}</li>
+        <li>离线引擎：{{ { idle: '未加载', loading: '加载中', ready: '已就绪', error: '加载失败' }[offlineState] }} · 本机缓存 {{ cachedEngineFiles ?? '—' }}/{{ engineFileCount }} 个文件{{ cachedEngineFiles === engineFileCount ? '（不再耗流量）' : '' }}</li>
         <li>最近一步：{{ offlineDiagnostics.step || '—' }}<template v-if="offlineDiagnostics.error">（{{ offlineDiagnostics.error }}）</template></li>
         <li>合成：{{ offlineDiagnostics.seconds }} 秒音频，原始音量峰值 {{ offlineDiagnostics.peak }}，放大后 {{ offlineDiagnostics.playPeak }}，耗时 {{ offlineDiagnostics.synthMs }} 毫秒</li>
         <li>播放方式：{{ methodLabels[offlineDiagnostics.method] }} · Web Audio 状态：{{ offlineDiagnostics.contextState || '—' }}</li>

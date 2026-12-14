@@ -34,11 +34,10 @@ describe('日语朗读选择', () => {
 
   it('语速换算为模型的 length_scale，并限制在安全范围', async () => {
     const { lengthScaleFor } = await import('../src/tts/offline-speech')
-    expect(lengthScaleFor(1)).toBe(1.2)
-    expect(lengthScaleFor(1.5)).toBe(0.8)
-    expect(lengthScaleFor(0.5)).toBe(2.4)
-    expect(lengthScaleFor(0)).toBe(1.2)
-    expect(lengthScaleFor(100)).toBe(0.6)
+    expect(lengthScaleFor(1)).toBe(1.4)
+    expect(lengthScaleFor(0)).toBe(1.4)
+    expect(lengthScaleFor(0.5)).toBe(2.8)
+    expect(lengthScaleFor(100)).toBe(0.7)
   })
 })
 
@@ -55,6 +54,15 @@ describe('离线引擎音频', () => {
     expect([0, 1, 2, 3].map(i => view.getInt16(44 + i * 2, true))).toEqual([0, 16383, -32768, 32767])
     expect(peakOf(samples)).toBe(2)
     expect(peakOf(new Float32Array(10))).toBe(0)
+  })
+
+  it('前后补静音，内容原样保留在中间', async () => {
+    const { padSilence } = await import('../src/tts/offline-speech')
+    const padded = padSilence(new Float32Array([0.5, -0.5]), 100)
+    expect(padded.length).toBe(50 + 2 + 25)
+    expect(padded[49]).toBe(0)
+    expect([padded[50], padded[51]]).toEqual([0.5, -0.5])
+    expect(padded[52]).toBe(0)
   })
 
   it('偏轻的合成音频放大到峰值约 0.9，最多 8 倍，静音和已够响的不变', async () => {
