@@ -22,9 +22,10 @@ IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`�
 | `legacy-migration` | 旧版数据迁移的时间和数量（表达、场景、复习记录、跳过的记录） |
 | `meaning-undo` | 最近一次批量补中文前的原值，用来撤销 |
 | `restore-undo` | 最近一次恢复备份前被覆盖或新增的内容，用来撤销 |
+| `english-dropped`、`english-undo` | 启动时一次性去掉旧版留下的英文（「（英）」开头的意思、备注里「英：」开头的行），原值存在 english-undo，设置里可以还原 |
 | `jlpt-undo` | 最近一次从 JLPT 词库加入的新条目 ID，以及合并前的原条目，用来撤销 |
 
-AI 密钥和模型保存在 localStorage `kotoba-ai`，不进数据库，也不进备份。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-meaning-reply`（批量补中文）。
+应用不保存任何 AI 密钥；旧版本留下的 localStorage `kotoba-ai` 在启动时删除。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-form-reply`（手动填写）、`kotoba-chat-meaning-reply`（批量补中文）。
 
 ## 版本与迁移
 
@@ -33,8 +34,8 @@ AI 密钥和模型保存在 localStorage `kotoba-ai`，不进数据库，也不�
   - 只有在 `entries` 为空、并且旧 `knowledge` 表有数据时才转换（`src/data/legacy.ts` 的 `convertLegacy`）。
   - 旧表一律不删除、不修改。
   - 场景：带 `scene:` 前缀的标签归到它的第一层场景，组名取根标签（daily → 生活，work → 职场）。
-  - 中文意思：依次取中文义项、日文义项，最后才用英文义项（加「（英）」前缀，之后可以批量补中文）。
-  - 例句：取自 examples 表，或者遇见原文。搭配、近义、反义和英文写进备注。
+  - 中文意思：依次取中文义项、日文义项；英文义项不导入，没有中文的留空，之后用 AI 聊天批量补。
+  - 例句：取自 examples 表，或者遇见原文。搭配、近义、反义写进备注。
   - 学习进度：保留旧版回忆卡的 FSRS 状态，复习记录导入为 `legacy` 模式。
   - 没有日语的记录跳过，并计入 `skipped`。日期损坏的记录改用迁移时间。
 - 测试：`tests/migration.test.ts` 先用真实的 v6 结构写入旧数据，再升级到 v7 进行验证。

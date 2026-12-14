@@ -28,17 +28,9 @@ export async function savePreferences(changes: Partial<Preferences>, database = 
   await database.settings.put({ id: 'preferences', value: JSON.parse(JSON.stringify(preferences)) })
 }
 
-// AI 密钥只保存在本机浏览器的 localStorage，不写入数据库，也不进入备份文件。
-const aiKey = 'kotoba-ai'
-const aiSchema = z.object({ apiKey: z.string().catch(''), model: z.string().min(1).catch('claude-opus-5-5') })
-export type AiConfig = z.infer<typeof aiSchema>
-
-export function loadAiConfig(): AiConfig {
-  try { return aiSchema.parse(JSON.parse(localStorage.getItem(aiKey) ?? '{}')) } catch { return aiSchema.parse({}) }
-}
-
-export function saveAiConfig(config: AiConfig) {
-  try { localStorage.setItem(aiKey, JSON.stringify(config)) } catch { /* 无法保存时只在本次会话生效 */ }
+// 旧版本曾把 Anthropic API Key 存在本机（kotoba-ai）。API 补全已移除，启动时清掉，不再保留密钥。
+export function clearStoredApiKey() {
+  try { localStorage.removeItem('kotoba-ai') } catch { /* 存储不可用 */ }
 }
 
 export function backupOverdue(now = new Date()) {

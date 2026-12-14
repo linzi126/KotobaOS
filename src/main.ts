@@ -4,7 +4,7 @@ import { clearChunkReloadFlag, reloadForMissingChunk, rememberVersion } from './
 import App from './App.vue'
 import Home from './views/Home.vue'
 import { ensureDefaultScenes } from './data/scenes'
-import { loadPreferences } from './data/settings'
+import { clearStoredApiKey, loadPreferences } from './data/settings'
 import { startStore } from './store'
 import './style.css'
 
@@ -40,8 +40,11 @@ window.addEventListener('vite:preloadError', event => {
 
 async function boot() {
   try {
+    clearStoredApiKey()
     await loadPreferences()
     await ensureDefaultScenes()
+    const { dropEnglish } = await import('./data/entries')
+    await dropEnglish()
   } catch { /* 读取失败时界面会显示错误说明 */ }
   startStore()
   createApp(App).use(router).mount('#app')

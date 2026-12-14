@@ -183,7 +183,7 @@ export function filterEntries(entries: Entry[], filter: EntryFilter, sort: Entry
   return result.sort(order[sort])
 }
 
-/** 需要补中文意思的表达：没有意思，或只有旧版迁移来的英文义项。 */
+/** 需要补中文意思的表达：没有意思，或只有旧版留下的英文义项。 */
 export function needsMeaning(entry: Pick<Entry, 'meaning'>) {
   return !entry.meaning.trim() || entry.meaning.startsWith('（英）')
 }
@@ -198,10 +198,8 @@ export async function applyMeanings(items: { id: string; meaning: string; readin
       const entry = await database.entries.get(item.id)
       if (!entry) continue
       undo.rows.push({ id: entry.id, meaning: entry.meaning, reading: entry.reading, note: entry.note })
-      const old = entry.meaning.startsWith('（英）') ? entry.meaning.slice(3) : ''
       await database.entries.put(entrySchema.parse({
         ...entry, meaning: item.meaning.trim(), reading: entry.reading || item.reading.trim(),
-        note: old && !entry.note.includes(old) ? [entry.note, '英：' + old].filter(Boolean).join('\n').slice(0, 2000) : entry.note,
         updatedAt: now.toISOString(),
       }))
     }
@@ -221,5 +219,49 @@ export async function undoMeanings(database = db) {
     }
     await database.settings.delete('meaning-undo')
     return undo.rows.length
+  })
+}
+
+type EnglishUndo = { at: string; rows: { id: string; meaning: string; note: string }[] }
+const englishLine = /^英：.*$/gmu
+
+/**
+ * 去掉旧版迁移留下的英文：「（英）…」开头的意思清空，备注里「英：」开头的行删除。
+ * 只运行一次；原值记在 settings 的 english-undo，可以撤销。
+ */
+export async function dropEnglish(database = db, now = new Date()) {
+  return database.transaction('rw', [database.entries, database.settings], async () => {
+    if (await database.settings.get('english-dropped')) return 0
+    const undo: EnglishUndo = { at: now.toISOString(), rows: [] }
+    await database.entries.toCollection().modify(entry => {
+      const meaning = entry.meaning.startsWith('（英）') ? '' : entry.meaning
+      const note = entry.note.replace(englishLine, '').replace(/\n{2,}/gu, '\n').trim()
+      if (meaning === entry.meaning && note === entry.note) return
+      undo.rows.push({ id: entry.id, meaning: entry.meaning, note: entry.note })
+      entry.meaning = meaning
+      entry.note = note
+      entry.updatedAt = undo.at
+    })
+    if (undo.rows.length) await database.settings.put({ id: 'english-undo', value: undo })
+    await database.settings.put({ id: 'english-dropped', value: undo.at })
+    return undo.rows.length
+  })
+}
+
+/** 撤销 dropEnglish：只还原之后没有再改过的条目。 */
+export async function undoDropEnglish(database = db) {
+  return database.transaction('rw', [database.entries, database.settings], async () => {
+    const row = await database.settings.get('english-undo')
+    if (!row) return 0
+    const undo = row.value as EnglishUndo
+    let restored = 0
+    for (const item of undo.rows) {
+      const entry = await database.entries.get(item.id)
+      if (!entry || entry.updatedAt !== undo.at) continue
+      await database.entries.put({ ...entry, meaning: item.meaning, note: item.note })
+      restored++
+    }
+    await database.settings.delete('english-undo')
+    return restored
   })
 }

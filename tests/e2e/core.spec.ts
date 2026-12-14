@@ -135,47 +135,6 @@ test('自动整理（离线）：多行输入，自动推测场景，确认卡�
   await expect(page.locator('.entry-row')).toHaveCount(1)
 })
 
-test('配置 AI 后只输入一个词：自动填写意思、例句并挑场景，确认即收录', async ({ page }) => {
-  const bodies: string[] = []
-  await page.route('https://api.anthropic.com/**', async route => {
-    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-    bodies.push(route.request().postData() ?? '')
-    const fill = { reading: 'みなおす', meaning: '重新审视；重新评估', kind: 'word', example: '来週までに計画を見直します。', exampleMeaning: '下周之前重新审视计划。', note: '工作中常用，多用于计划、方案。', scenes: ['会议'] }
-    await route.fulfill({
-      status: 200, headers: { ...cors, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', stop_sequence: null,
-        content: [{ type: 'text', text: JSON.stringify(fill) }], usage: { input_tokens: 10, output_tokens: 10 },
-      }),
-    })
-  })
-  await page.goto('/#/settings')
-  await page.getByText('使用 Anthropic API Key 全自动（需付费）').click()
-  await page.getByLabel('API Key').fill('sk-ant-test-only')
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page.goto('/#/add')
-  expect(bodies).toHaveLength(0)
-  await page.getByLabel(/输入日语/).fill('見直す')
-  await page.getByRole('button', { name: '✨ 整理' }).click()
-  const card = page.getByRole('article', { name: '待确认：見直す' })
-  await expect(card).toContainText('重新审视；重新评估')
-  await expect(card).toContainText('みなおす')
-  await expect(card).toContainText('🗣️ 会议')
-  await expect(card).toContainText('来週までに計画を見直します。')
-  expect(bodies).toHaveLength(1)
-  expect(bodies[0]).toContain('見直す')
-  expect(bodies[0]).toContain('claude-opus-5-5')
-  await card.getByRole('button', { name: '✓ 确认收录' }).click()
-  await page.goto('/#/library')
-  await expect(page.locator('.entry-row')).toContainText('重新审视；重新评估')
-  // 密钥不进入备份。
-  await page.goto('/#/settings')
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '下载备份' }).click()
-  expect(await readFile(await (await download).path(), 'utf8')).not.toContain('sk-ant-test-only')
-})
-
 test('新建场景、在词库按场景筛选、删除场景后表达保留', async ({ page }) => {
   await page.goto('/#/scenes')
   await page.getByLabel('图标（emoji）').fill('💇')
@@ -334,28 +293,7 @@ test('JLPT 词库：按级别浏览、搜索，选词加入学习，撤销上次
   await expect(page.getByLabel('中文意思')).not.toHaveValue('')
 })
 
-test('AI 账户没有余额时给出充值提示，整理结果仍保留离线内容', async ({ page }) => {
-  await page.route('https://api.anthropic.com/**', async route => {
-    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
-    await route.fulfill({
-      status: 400, headers: { ...cors, 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.' } }),
-    })
-  })
-  await page.goto('/#/settings')
-  await page.getByText('使用 Anthropic API Key 全自动（需付费）').click()
-  await page.getByLabel('API Key').fill('sk-ant-test-only')
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page.goto('/#/add')
-  await page.getByLabel(/输入日语/).fill('会計')
-  await page.getByRole('button', { name: '✨ 整理' }).click()
-  const card = page.getByRole('article', { name: '待确认：会計' })
-  await expect(card).toContainText('账户余额不足')
-  await expect(card).toContainText('かいけい')
-})
-
-test('不用 API：复制提示词给 AI 聊天，粘贴回复填入确认卡；设置里批量补中文同样可用', async ({ page, context }) => {
+test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认卡；设置里批量补中文同样可用', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   let requests = 0
   await page.route('https://api.anthropic.com/**', route => { requests++; return route.abort() })
@@ -402,5 +340,24 @@ test('不用 API：复制提示词给 AI 聊天，粘贴回复填入确认卡；
   await expect(page.getByLabel('ご査収ください 的中文意思')).toHaveValue('请查收')
   await page.getByRole('button', { name: '写入选中的 1 条' }).click()
   await expect(page.getByText('已写入 1 条')).toBeVisible()
+
+  // 手动填写：表单里也可以复制这一条的提示词，粘贴回复后只填空白项。
+  await page.goto('/#/add?mode=manual')
+  await page.getByLabel('日语 *').fill('ご確認ください')
+  await page.getByRole('button', { name: '🤖 AI 聊天补全' }).click()
+  await page.getByRole('button', { name: '📋 复制提示词（1 条）' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('1. ご確認ください')
+  await page.getByLabel('把 AI 的回复粘贴到这里').fill('```json\n{"items":[{"text":"ご確認ください","reading":"ごかくにんください","meaning":"请确认","kind":"phrase","example":"資料をご確認ください。","exampleMeaning":"请确认资料。","note":"商务邮件常用。","scenes":["邮件・文书"]}]}\n```')
+  await page.getByRole('button', { name: '填入表单' }).click()
+  await expect(page.getByText('已补全空白项')).toBeVisible()
+  await expect(page.getByLabel('中文意思')).toHaveValue('请确认')
+  await expect(page.getByLabel('遇到时的原句 / 例句')).toHaveValue('資料をご確認ください。')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('已收录「ご確認ください」')).toBeVisible()
   expect(requests).toBe(0)
+  // 旧版本保存过的 API Key 会被清掉。
+  await page.evaluate(() => localStorage.setItem('kotoba-ai', '{"apiKey":"sk-ant-old"}'))
+  await page.reload()
+  await expect(page.getByLabel('日语 *')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('kotoba-ai'))).toBeNull()
 })

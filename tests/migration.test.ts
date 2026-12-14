@@ -70,7 +70,9 @@ describe('旧版数据迁移', () => {
       expect(pay.card).toMatchObject({ stability: 12.5, reps: 4, lapses: 1, state: 2 })
       expect(pay.due).toBe(reviewCard.due)
       const word = entries.find(entry => entry.id === 'k-2')!
-      expect(word.meaning).toBe('（英）to look again; to reexamine')
+      // 英文义项不再导入，没有中文的词留空待补。
+      expect(word.meaning).toBe('')
+      expect(word.note).not.toContain('reexamine')
       expect(word.example).toBe('計画を見直す必要がある。')
       expect(word.exampleMeaning).toBe('需要重新审视计划。')
       expect(word.note).toContain('搭配：計画を見直す')

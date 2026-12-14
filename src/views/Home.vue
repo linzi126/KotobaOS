@@ -40,7 +40,7 @@ function hideMigration() {
   <section v-if="migration && !migrationHidden" class="card banner" role="status">
     <div>
       <h2>已迁移旧版词库</h2>
-      <p class="muted">{{ migration.entries }} 条表达和学习进度已转入 {{ migration.scenes }} 个场景。只有英文释义的词标为「（英）」，可以在「设置 → AI 补全」里批量补中文。旧数据原样保留在本机。</p>
+      <p class="muted">{{ migration.entries }} 条表达和学习进度已转入 {{ migration.scenes }} 个场景。没有中文意思的词，可以在「设置 → AI 聊天补全」里批量补。旧数据原样保留在本机。</p>
     </div>
     <button type="button" class="ghost" @click="hideMigration">知道了</button>
   </section>

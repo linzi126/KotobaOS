@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 
 // 复制提示词到 AI 聊天，再把回复粘贴回来。回复先存到本机，刷新也不会丢。
-const props = defineProps<{ prompt: string; count: number; storageKey: string; applyLabel?: string; busy?: boolean }>()
+const props = defineProps<{ prompt: string; count: number; storageKey: string; applyLabel?: string; busy?: boolean; compact?: boolean }>()
 const emit = defineEmits<{ apply: [reply: string, done: () => void] }>()
 
 const reply = ref(read())
@@ -26,8 +26,8 @@ function apply() {
 </script>
 
 <template>
-  <section class="card chat-ai" aria-label="用 AI 聊天补全">
-    <h2>用 AI 聊天补全（免费）</h2>
+  <section :class="compact ? 'chat-ai compact' : 'card chat-ai'" aria-label="用 AI 聊天补全">
+    <h2 v-if="!compact">用 AI 聊天补全</h2>
     <ol class="chat-steps">
       <li>
         <button type="button" class="ghost" :disabled="!count" @click="copy">📋 复制提示词（{{ count }} 条）</button>

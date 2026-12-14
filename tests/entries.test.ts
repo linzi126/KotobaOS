@@ -3,7 +3,7 @@ import { Rating } from 'ts-fsrs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KotobaDB } from '../src/data/db'
 import {
-  addBatch, addEntry, applyMeanings, deleteEntry, filterEntries, findSame, guessKind, needsMeaning, parseBatch, undoMeanings, updateEntry, type EntryInput,
+  addBatch, addEntry, applyMeanings, dropEnglish, undoDropEnglish, deleteEntry, filterEntries, findSame, guessKind, needsMeaning, parseBatch, undoMeanings, updateEntry, type EntryInput,
 } from '../src/data/entries'
 import { gradeEntry } from '../src/data/review'
 import { deleteScene, saveScene, sceneStats } from '../src/data/scenes'
@@ -81,15 +81,32 @@ describe('场景', () => {
 })
 
 describe('批量补中文', () => {
-  it('写入核对过的意思，英文义项转入备注，可以撤销', async () => {
+  it('写入核对过的意思，可以撤销', async () => {
     const entry = await addEntry({ ...base, text: '見直す', meaning: '（英）to reexamine' }, db)
     expect(needsMeaning(entry)).toBe(true)
     expect(await applyMeanings([{ id: entry.id, meaning: '重新审视', reading: 'みなおす' }], db)).toBe(1)
     const written = (await db.entries.get(entry.id))!
-    expect(written).toMatchObject({ meaning: '重新审视', reading: 'みなおす', note: '英：to reexamine' })
+    expect(written).toMatchObject({ meaning: '重新审视', reading: 'みなおす', note: '' })
     expect(await undoMeanings(db)).toBe(1)
     expect((await db.entries.get(entry.id))).toMatchObject({ meaning: '（英）to reexamine', reading: '', note: '' })
     expect(await undoMeanings(db)).toBe(0)
+  })
+
+  it('去掉旧版留下的英文意思和备注里的英文行，只运行一次，可以撤销', async () => {
+    const english = await addEntry({ ...base, text: '記入', meaning: '（英）writing; entry (e.g. to a form)', note: '搭配：用紙に記入\n英：writing; entry' }, db)
+    const chinese = await addEntry({ ...base, text: '会計', meaning: '结账', note: '英：bill\n常用' }, db)
+    const clean = await addEntry({ ...base, text: '見直す', meaning: '重新审视', note: '工作常用' }, db)
+    expect(await dropEnglish(db)).toBe(2)
+    expect(await db.entries.get(english.id)).toMatchObject({ meaning: '', note: '搭配：用紙に記入' })
+    expect(await db.entries.get(chinese.id)).toMatchObject({ meaning: '结账', note: '常用' })
+    expect((await db.entries.get(clean.id))?.updatedAt).toBe(clean.updatedAt)
+    expect(needsMeaning((await db.entries.get(english.id))!)).toBe(true)
+    // 第二次启动不再处理。
+    await addEntry({ ...base, text: '後', meaning: '（英）after' }, db)
+    expect(await dropEnglish(db)).toBe(0)
+    expect(await undoDropEnglish(db)).toBe(2)
+    expect(await db.entries.get(english.id)).toMatchObject({ meaning: '（英）writing; entry (e.g. to a form)', note: '搭配：用紙に記入\n英：writing; entry' })
+    expect(await undoDropEnglish(db)).toBe(0)
   })
 })
 

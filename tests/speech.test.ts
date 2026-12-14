@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { fillPrompt, fillSchema } from '../src/data/ai'
 import { toHiragana } from '../src/data/reading'
 import { googleTtsUrl, pickJapaneseVoice, splitForTts } from '../src/data/speech'
 
@@ -25,18 +24,8 @@ describe('朗读', () => {
   })
 })
 
-describe('读音与 AI 补全', () => {
+describe('读音', () => {
   it('片假名转平假名', () => {
     expect(toHiragana('カイケイ')).toBe('かいけい')
-  })
-
-  it('提示词只包含这条表达、场景和原句；返回结构经过校验', () => {
-    const prompt = fillPrompt('見直す', ['会议'], ['会议', '餐厅'], '計画を見直す。')
-    expect(prompt).toContain('見直す')
-    expect(prompt).toContain('使用场景：会议')
-    expect(prompt).toContain('可选场景：会议、餐厅')
-    expect(prompt).toContain('原句：計画を見直す。')
-    expect(fillSchema.safeParse({ reading: 'みなおす', meaning: '重新审视', kind: 'word', example: '', exampleMeaning: '', note: '', scenes: ['会议'] }).success).toBe(true)
-    expect(fillSchema.safeParse({ reading: 'みなおす', meaning: '重新审视', kind: 'verb' }).success).toBe(false)
   })
 })

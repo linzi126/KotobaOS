@@ -4,10 +4,10 @@ import { findSame, guessKind, type FormValue } from '../data/entries'
 import { suggestReading } from '../data/reading'
 import { lookupJlpt, type JlptEntry } from '../data/jlpt'
 import { entryKinds, kindLabels, type Entry, type EntryKind } from '../data/schema'
-import { loadAiConfig } from '../data/settings'
-import { hasAi } from '../data/prepare'
-import { sceneNames, scenes } from '../store'
+import { draftPrompt, matchByText, parseDraftReply } from '../data/chat-ai'
+import { scenes } from '../store'
 import { mojiUrl } from '../data/moji'
+import ChatAiPanel from './ChatAiPanel.vue'
 import ScenePicker from './ScenePicker.vue'
 import SpeakButton from './SpeakButton.vue'
 
@@ -18,9 +18,8 @@ const form = reactive<FormValue>({ ...props.initial, sceneIds: [...props.initial
 const touched = reactive({ reading: Boolean(props.initial.reading), kind: Boolean(props.editingId) })
 const more = ref(Boolean(props.initial.example || props.initial.note || props.initial.source))
 const duplicates = ref<Entry[]>([])
-const apiReady = hasAi(loadAiConfig())
 const jlpt = ref<JlptEntry>()
-const aiBusy = ref(false)
+const chatOpen = ref(false)
 const aiMessage = ref('')
 const textField = ref<HTMLTextAreaElement>()
 
@@ -81,27 +80,29 @@ function submit() {
   emit('save', { ...form, sceneIds: [...form.sceneIds] })
 }
 
-async function fill() {
+// AI 聊天补全：复制这条的提示词，粘贴回复后只填空白项，不覆盖你已经写的内容。
+const chatPrompt = computed(() => draftPrompt([{ text: form.text.trim(), context: form.example.trim() }], scenes.value.map(scene => scene.name)))
+function applyChat(reply: string, done: () => void) {
   aiMessage.value = ''
-  if (!form.text.trim()) { aiMessage.value = '请先输入日语。'; return }
-  aiBusy.value = true
   try {
-    const { aiFill } = await import('../data/ai')
-    const result = await aiFill(loadAiConfig(), form.text.trim(), sceneNames(form.sceneIds).map(scene => scene.name), scenes.value.map(scene => scene.name), form.example)
-    if (!form.sceneIds.length) form.sceneIds = scenes.value.filter(scene => result.scenes.includes(scene.name)).map(scene => scene.id)
-    // 只填空着的项，不覆盖你已经写的内容。
+    const { items } = parseDraftReply(reply)
+    const find = matchByText(items)
+    const result = find(form.text) ?? (form.reading ? find(form.reading) : undefined) ?? (items.length === 1 ? items[0] : undefined)
+    if (!result) { aiMessage.value = '回复里的日语和这条对不上，请确认复制的是这条的回复。'; return }
+    if (!form.sceneIds.length) form.sceneIds = scenes.value.filter(scene => result.scenes.includes(scene.name)).map(scene => scene.id).slice(0, 2)
     if (!form.reading && result.reading) { form.reading = result.reading; touched.reading = true }
     if (!form.meaning) form.meaning = result.meaning
-    if (!touched.kind) form.kind = result.kind
+    if (!touched.kind && result.kind) form.kind = result.kind
     if (!form.example && result.example) { form.example = result.example; form.exampleMeaning = result.exampleMeaning }
     else if (!form.exampleMeaning && result.exampleMeaning) form.exampleMeaning = result.exampleMeaning
     if (!form.note && result.note) form.note = result.note
+    else if (result.note && !form.note.includes(result.note)) form.note = form.note + '\n' + result.note
     if (form.example || form.note) more.value = true
     aiMessage.value = '已补全空白项，请核对后保存。'
+    chatOpen.value = false
+    done()
   } catch (error) {
-    aiMessage.value = error instanceof Error ? error.message : 'AI 补全失败。'
-  } finally {
-    aiBusy.value = false
+    aiMessage.value = error instanceof Error ? error.message : '无法读取回复。'
   }
 }
 
@@ -152,10 +153,12 @@ function setKind(kind: EntryKind) { form.kind = kind; touched.kind = true }
       词典（{{ jlpt.note || 'JLPT' }}{{ jlpt.checked ? '' : '，自动匹配仅供参考' }}）：{{ jlpt.meaning }}
       <button type="button" class="link" @click="useJlpt">采用</button>
     </p>
-    <div v-if="apiReady" class="ai-row">
-      <button type="button" class="ghost" :disabled="aiBusy" @click="fill">{{ aiBusy ? 'AI 补全中…' : '✨ AI 补全' }}</button>
-      <span class="hint">点击后会把这条日语和场景名发送给 Anthropic，只填空白项。</span>
+    <div class="ai-row">
+      <button type="button" class="ghost" :aria-expanded="chatOpen" :disabled="!form.text.trim()" @click="chatOpen = !chatOpen">🤖 AI 聊天补全</button>
+      <span class="hint">复制提示词给 AI 聊天，再把回复粘贴回来，只填空白项。</span>
     </div>
+    <ChatAiPanel v-if="chatOpen && form.text.trim()" compact :prompt="chatPrompt" :count="1" storage-key="kotoba-chat-form-reply"
+      apply-label="填入表单" @apply="applyChat" />
     <p v-if="aiMessage" class="hint" role="status">{{ aiMessage }}</p>
 
     <fieldset class="field">

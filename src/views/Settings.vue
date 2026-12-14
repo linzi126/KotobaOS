@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { formatTime } from '../data/app-update'
 import { backupFileName, exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
 import { db } from '../data/db'
-import { applyMeanings, needsMeaning, undoMeanings } from '../data/entries'
-import { loadAiConfig, preferences, saveAiConfig, savePreferences, speechModes } from '../data/settings'
+import { applyMeanings, needsMeaning, undoDropEnglish, undoMeanings } from '../data/entries'
+import { preferences, savePreferences, speechModes } from '../data/settings'
 import { speak, systemVoice } from '../data/speech'
-import type { AiBatchItem } from '../data/ai'
 import { chatLimit, matchByText, meaningPrompt, parseMeaningReply } from '../data/chat-ai'
 import ChatAiPanel from '../components/ChatAiPanel.vue'
 import {
@@ -36,33 +35,11 @@ async function testSpeech() {
   } catch (error) { speechMessage.value = error instanceof Error ? error.message : '朗读失败。' }
 }
 
-// —— AI ——
-const ai = reactive(loadAiConfig())
-const aiSaved = ref(false)
-const apiReady = ref(Boolean(ai.apiKey.trim()))
-function saveAi() {
-  saveAiConfig({ apiKey: ai.apiKey.trim(), model: ai.model.trim() || 'claude-opus-5-5' })
-  aiSaved.value = true
-  apiReady.value = Boolean(ai.apiKey.trim())
-}
+// —— AI 聊天补中文意思 ——
 const missing = computed(() => entries.value.filter(needsMeaning))
-const batch = ref<(AiBatchItem & { text: string; old: string; selected: boolean })[]>([])
-const batchBusy = ref(false)
+const batch = ref<{ id: string; meaning: string; reading: string; text: string; old: string; selected: boolean }[]>([])
 const batchMessage = ref('')
-async function previewBatch() {
-  batchBusy.value = true
-  batchMessage.value = ''
-  try {
-    const { aiBatchMeanings } = await import('../data/ai')
-    const items = missing.value.slice(0, 20)
-    const result = await aiBatchMeanings(loadAiConfig(), items.map(entry => ({ id: entry.id, text: entry.text, hint: entry.meaning || entry.example })))
-    const byId = new Map(items.map(entry => [entry.id, entry]))
-    batch.value = result.map(item => ({ ...item, text: byId.get(item.id)!.text, old: byId.get(item.id)!.meaning, selected: true }))
-    if (!batch.value.length) batchMessage.value = 'AI 没有返回可用的结果。'
-  } catch (error) { batchMessage.value = error instanceof Error ? error.message : '补全失败。' }
-  finally { batchBusy.value = false }
-}
-// 不用 API：复制提示词给 AI 聊天，粘贴回复后同样先预览再写入。
+// 复制提示词给 AI 聊天，粘贴回复后先预览再写入。
 const chatItems = computed(() => missing.value.slice(0, chatLimit))
 const chatPrompt = computed(() => meaningPrompt(chatItems.value.map(entry => ({ text: entry.text, hint: entry.meaning || entry.example }))))
 function applyChat(reply: string, done: () => void) {
@@ -77,6 +54,13 @@ function applyChat(reply: string, done: () => void) {
     batchMessage.value = batch.value.length ? `对上了 ${batch.value.length} 条，请核对后写入。` : '回复里的日语和待补的表达对不上。'
     if (batch.value.length) done()
   } catch (error) { batchMessage.value = error instanceof Error ? error.message : '无法读取回复。' }
+}
+const englishDropped = ref(0)
+onMounted(async () => { englishDropped.value = ((await db.settings.get('english-undo'))?.value as { rows?: unknown[] } | undefined)?.rows?.length ?? 0 })
+async function undoEnglish() {
+  const count = await undoDropEnglish()
+  englishDropped.value = 0
+  batchMessage.value = `已还原 ${count} 条的英文意思和备注。`
 }
 async function applyBatch() {
   const count = await applyMeanings(batch.value.filter(item => item.selected))
@@ -189,16 +173,16 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
   </section>
 
   <section class="card" aria-labelledby="ai-title">
-    <h2 id="ai-title">AI 补全（可选）</h2>
-    <p class="hint">不需要付费：在收录页或这里点「复制提示词」，粘贴到免费的 Claude、ChatGPT 等 AI 聊天里，再把回复粘贴回来即可。应用自己不会联网发送内容。</p>
-    <div v-if="missing.length || batch.length || batchMessage" class="sub-section">
+    <h2 id="ai-title">AI 聊天补全</h2>
+    <p class="hint">在收录页或这里点「复制提示词」，粘贴到 Claude、ChatGPT 等 AI 聊天里，再把回复粘贴回来即可。应用自己不会联网发送内容。</p>
+    <div v-if="missing.length || batch.length || batchMessage || englishDropped" class="sub-section">
       <h3>批量补中文意思</h3>
-      <p class="hint">{{ missing.length }} 条表达还没有中文意思（或只有旧版的英文义项）。每次处理 {{ apiReady ? 20 : chatLimit }} 条，核对后再写入，可以撤销。</p>
-      <ChatAiPanel v-if="!apiReady && missing.length" :prompt="chatPrompt" :count="chatItems.length" storage-key="kotoba-chat-meaning-reply"
+      <p class="hint">{{ missing.length }} 条表达还没有中文意思。每次处理 {{ chatLimit }} 条，核对后再写入，可以撤销。</p>
+      <ChatAiPanel v-if="missing.length" :prompt="chatPrompt" :count="chatItems.length" storage-key="kotoba-chat-meaning-reply"
         apply-label="生成预览" @apply="applyChat" />
       <div class="actions">
-        <button v-if="apiReady" type="button" class="ghost" :disabled="batchBusy || !missing.length" @click="previewBatch">{{ batchBusy ? '正在生成…' : '用 API 生成 20 条预览' }}</button>
         <button type="button" class="ghost" @click="undoBatch">撤销上次写入</button>
+        <button v-if="englishDropped" type="button" class="link" @click="undoEnglish">还原已去掉的英文（{{ englishDropped }} 条）</button>
       </div>
       <table v-if="batch.length" class="table">
         <thead><tr><th>写入</th><th>日语</th><th>中文意思</th></tr></thead>
@@ -213,15 +197,6 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
       <div v-if="batch.length" class="actions"><button type="button" class="primary" @click="applyBatch">写入选中的 {{ batch.filter(item => item.selected).length }} 条</button></div>
       <p v-if="batchMessage" class="hint" role="status">{{ batchMessage }}</p>
     </div>
-    <details class="sub-section" :open="apiReady">
-      <summary>使用 Anthropic API Key 全自动（需付费）</summary>
-      <p class="hint">填写后，收录时会自动调用 Claude API 补全，不用再复制粘贴。API 需要在 console.anthropic.com 单独充值，和 Claude 订阅不通用。Key 只保存在这台设备的浏览器里，不会进入备份文件。</p>
-      <form class="entry-form" @submit.prevent="saveAi">
-        <label class="field"><span class="label">API Key</span><input v-model="ai.apiKey" type="password" autocomplete="off" placeholder="sk-ant-…（留空则不使用）" @input="aiSaved = false"></label>
-        <label class="field"><span class="label">模型</span><input v-model="ai.model" autocomplete="off" @input="aiSaved = false"></label>
-        <div class="actions"><button type="submit">保存</button><span v-if="aiSaved" class="hint" role="status">已保存</span></div>
-      </form>
-    </details>
   </section>
 
   <section id="backup" class="card" aria-labelledby="backup-title">

@@ -1,27 +1,23 @@
-// 自动整理：只输入日语，自动推测读音、类型、场景；配置了 AI 时再补中文意思、例句和用法。
-// 结果只是草稿，用户确认后才写入词库。
+// 自动整理：只输入日语，离线推测读音、类型、场景，并从 JLPT 词典带出中文意思和例句。
+// 结果只是草稿，用户确认后才写入词库。词典查不到的，可以复制提示词交给 AI 聊天补全（见 chat-ai.ts）。
 import { guessScenes } from './auto-scene'
 import { lookupJlpt } from './jlpt'
 import { cleanText, emptyForm, findSame, guessKind, parseBatch, type FormValue } from './entries'
 import { suggestReading } from './reading'
 import type { Entry, Scene } from './schema'
-import type { AiConfig } from './settings'
 
 export type Draft = {
   key: string
   value: FormValue
   duplicate?: Pick<Entry, 'id' | 'text' | 'meaning'>
-  ai: 'used' | 'off' | 'failed'
+  /** 是否已用 AI 聊天的回复补全过。 */
+  ai: 'used' | 'off'
   /** 中文意思是你自己输入的，AI 不覆盖。 */
   userMeaning?: boolean
   message: string
 }
 
-type Options = { scenes: Scene[]; fallbackScenes: string[]; source: string; ai?: AiConfig; database?: Parameters<typeof findSame>[1] }
-
-export function hasAi(config?: AiConfig): config is AiConfig {
-  return Boolean(config?.apiKey.trim())
-}
+type Options = { scenes: Scene[]; fallbackScenes: string[]; source: string; database?: Parameters<typeof findSame>[1] }
 
 export async function prepareOne(line: { text: string; meaning: string }, options: Options): Promise<Draft> {
   const text = cleanText(line.text)
@@ -45,31 +41,10 @@ export async function prepareOne(line: { text: string; meaning: string }, option
     if (!jlpt.checked && !line.meaning) notes.push('中文意思为词典自动匹配，仅供参考。')
   }
 
-  const draft: Draft = {
+  return {
     key: crypto.randomUUID(), value, userMeaning: Boolean(line.meaning.trim()), ai: 'off', message: notes.join(''),
     duplicate: same && { id: same.id, text: same.text, meaning: same.meaning },
   }
-  if (!hasAi(options.ai)) return draft
-
-  try {
-    const { aiFill } = await import('./ai')
-    const result = await aiFill(options.ai, text, [], options.scenes.map(scene => scene.name))
-    // 本地词典的单词读音更可靠；句子和词典查不到的用 AI 的读音。
-    if (!value.reading || value.kind === 'sentence') value.reading = result.reading
-    // AI 的意思结合了场景，优先于词典；你自己写的意思始终保留。
-    value.meaning = line.meaning || result.meaning || value.meaning
-    value.kind = result.kind
-    if (result.example) { value.example = result.example; value.exampleMeaning = result.exampleMeaning }
-    value.note = [value.note, result.note].filter(Boolean).join('\n')
-    draft.message = ''
-    const picked = options.scenes.filter(scene => result.scenes.includes(scene.name)).map(scene => scene.id)
-    if (picked.length) value.sceneIds = picked
-    draft.ai = 'used'
-  } catch (error) {
-    draft.ai = 'failed'
-    draft.message = error instanceof Error ? error.message : 'AI 整理失败。'
-  }
-  return draft
 }
 
 /** 每行一条；同时最多整理 3 条，整理好一条就回调一条。 */

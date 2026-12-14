@@ -21,18 +21,18 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/jlpt-deck.test.ts` | JLPT 词库数据完整性；加入学习、合并、撤销、保留已复习 |
 | `tests/backup.test.ts` | 备份 v2 往返、较新版本优先、撤销恢复、v1 兼容、加密 |
 | `tests/chat-ai.test.ts` | AI 聊天补全：提示词、JSON 提取与校验、按原文配对、合并规则 |
-| `tests/speech.test.ts` | 日语语音识别、Google 朗读地址和切分、假名转换、AI 提示与结构 |
+| `tests/speech.test.ts` | 日语语音识别、Google 朗读地址和切分、假名转换 |
 | `tests/app-update.test.ts` | 更新提示与更新日志解析 |
-| `tests/e2e/core.spec.ts` | 场景地图、收录、草稿、复习、演练、自动整理、AI（模拟）、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库 |
+| `tests/e2e/core.spec.ts` | 场景地图、收录、草稿、复习、演练、自动整理、AI 聊天补全、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库 |
 | `tests/e2e/pwa-*.spec.ts`、`app-update.spec.ts` | Service Worker 更新、旧版接管、离线、更新说明 |
 
-外部服务在测试中均被替换：Anthropic API 用 `page.route` 返回固定结构；Google 朗读请求被拦截并检查不带来源页；Web Speech 用测试替身。
+外部服务在测试中均被替换：Google 朗读请求被拦截并检查不带来源页；Web Speech 用测试替身。
 
 ## 2026-12-14 结果（重写版 + JLPT 词库）
 
 - `vue-tsc --noEmit`、`npm run build` 通过。
 - Vitest：9 个文件，40 项全部通过。
-- 预缓存 107 个文件，共约 5.0 MB（JMdict 去掉英文后从约 9.8 MB 降下来）。
-- Playwright：17 项全部通过（Chromium，桌面和 360px 手机视口）。
+- 预缓存 103 个文件，共约 4.6 MB（JMdict 去掉英文、移除 Anthropic SDK 后从约 9.8 MB 降下来）。
+- Playwright：15 项全部通过（Chromium，桌面和 360px 手机视口）。
 
-尚未验收：真机朗读（Google 在 GitHub Pages 上、安卓和 iOS 系统语音）、真实 Anthropic API、真机安装和离线、mojidict.com 链接。
+尚未验收：真机朗读（Google 在 GitHub Pages 上、安卓和 iOS 系统语音）、真机安装和离线、mojidict.com 链接。

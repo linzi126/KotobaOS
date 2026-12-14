@@ -121,8 +121,8 @@ export function convertLegacy(tables: LegacyTables, now = new Date()) {
     const senses = meanings.get(id) ?? []
     const zh = unique([text(item.zh), ...senses.map(sense => text(sense.zh))])
     const ja = unique([text(item.ja), ...senses.map(sense => text(sense.ja))])
-    const en = unique([text(item.en), ...senses.map(sense => text(sense.en))]).slice(0, 3)
-    const meaning = zh.length ? zh.join('；') : ja.length ? ja.join('；') : en.length ? '（英）' + en.join('; ') : ''
+    // 只保留中文和日文释义；英文义项不再导入，没有中文的词之后用 AI 聊天补。
+    const meaning = zh.length ? zh.join('；') : ja.length ? ja.join('；') : ''
 
     const firstExample = (examples.get(id) ?? []).find(row => text(row.ja))
     const contexts = [text(item.context), text(item.original), ...(encounters.get(id) ?? []).map(row => text(row.context))]
@@ -131,7 +131,6 @@ export function convertLegacy(tables: LegacyTables, now = new Date()) {
     const exampleMeaning = firstExample ? text(firstExample.zh) : ''
 
     const notes = [text(item.notes)]
-    if (zh.length && en.length) notes.push('英：' + en.join('; '))
     if (list(item.collocations).length) notes.push('搭配：' + list(item.collocations).join('、'))
     if (list(item.synonyms).length) notes.push('近义：' + list(item.synonyms).join('、'))
     if (list(item.antonyms).length) notes.push('反义：' + list(item.antonyms).join('、'))

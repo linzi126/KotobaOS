@@ -6,14 +6,13 @@ import DraftCard from '../components/DraftCard.vue'
 import EntryForm from '../components/EntryForm.vue'
 import { chatLimit, draftPrompt, matchByText, mergeFill, parseDraftReply } from '../data/chat-ai'
 import { confirmDraft, emptyForm, type FormValue } from '../data/entries'
-import { hasAi, prepareMany, type Draft } from '../data/prepare'
-import { loadAiConfig, preferences, savePreferences } from '../data/settings'
+import { prepareMany, type Draft } from '../data/prepare'
+import { preferences, savePreferences } from '../data/settings'
 import { sceneById, scenes } from '../store'
 
 const route = useRoute()
 const presetScene = typeof route.query.scene === 'string' ? route.query.scene : ''
 const manual = ref(route.query.mode === 'manual')
-const aiReady = hasAi(loadAiConfig())
 
 // 输入和待确认的草稿都先存到本机，刷新或切走页面也不会丢。
 const inputKey = 'kotoba-quick-input'
@@ -51,7 +50,6 @@ async function organize() {
       scenes: scenes.value,
       fallbackScenes: presetScene ? [presetScene] : preferences.lastSceneIds,
       source: '',
-      ai: loadAiConfig(),
     }, (draft, index) => {
       slots[index] = draft
       progress.value.done++
@@ -164,11 +162,10 @@ async function saveManual(value: FormValue) {
         </label>
         <div class="actions">
           <button type="submit" class="primary" :disabled="preparing || !raw.trim()">
-            {{ preparing ? `正在整理 ${progress.done}/${progress.total}…` : aiReady ? '✨ 整理' : '整理' }}
+            {{ preparing ? `正在整理 ${progress.done}/${progress.total}…` : '整理' }}
           </button>
           <span class="hint grow">
-            <template v-if="aiReady">会自动填写读音、中文意思、例句并挑选场景（发送这几行日语和场景名给 Anthropic），你只需确认。</template>
-            <template v-else>离线推测读音、类型和场景，并从 JLPT 词典带出中文意思和例句。查不到的，可以在下面复制提示词交给 AI 聊天补全。</template>
+离线推测读音、类型和场景，并从 JLPT 词典带出中文意思和例句。查不到的，在下面复制提示词交给 AI 聊天补全。
           </span>
         </div>
       </form>
@@ -178,7 +175,7 @@ async function saveManual(value: FormValue) {
       <h2>待确认 {{ drafts.length }} 条</h2>
       <button v-if="drafts.length > 1" type="button" class="primary" :disabled="busy || preparing" @click="confirmAll">全部确认</button>
     </div>
-    <ChatAiPanel v-if="chatDrafts.length && !aiReady" :prompt="chatPrompt" :count="chatDrafts.length" storage-key="kotoba-chat-reply"
+    <ChatAiPanel v-if="chatDrafts.length" :prompt="chatPrompt" :count="chatDrafts.length" storage-key="kotoba-chat-reply"
       apply-label="填入确认卡" :busy="busy" @apply="applyChat" />
     <p v-if="chatMessage" class="notice" role="status">{{ chatMessage }}</p>
     <template v-for="draft in drafts" :key="draft.key">

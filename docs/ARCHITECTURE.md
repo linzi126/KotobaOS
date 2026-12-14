@@ -10,13 +10,13 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 | `src/data/db.ts`、`legacy.ts` | Dexie 表结构与版本，旧版数据迁移 |
 | `src/data/entries.ts`、`scenes.ts` | 收录、查重、合并、编辑、批量写入与撤销；场景管理与统计 |
 | `src/data/srs.ts`、`review.ts` | FSRS 卡片、掌握度、题型选择；出题顺序、评分、撤销 |
-| `src/data/prepare.ts`、`auto-scene.ts` | 自动整理：推测类型、场景、读音，查重，查词典，可选 AI |
+| `src/data/prepare.ts`、`auto-scene.ts` | 自动整理：推测类型、场景、读音，查重，查词典 |
 | `src/data/jlpt-deck.ts`、`jlpt.ts` | JLPT 词库加载、查询、加入学习与撤销；离线中文词典查询 |
 | `src/data/dictionary.ts`、`morphology.ts`、`reading.ts` | JMdict 分桶查询、Kuromoji Worker、读音推测 |
 | `src/data/speech.ts` | 系统语音与 Google 在线朗读 |
-| `src/data/ai.ts` | Anthropic SDK 调用（按需动态加载），结构化输出 |
+| `src/data/chat-ai.ts`、`components/ChatAiPanel.vue` | AI 聊天补全：生成提示词，解析和校验粘贴回来的 JSON，按原文或读音配对后合并 |
 | `src/data/backup.ts`、`backup-crypto.ts` | 备份 v2 导出、预览、合并、撤销，可选加密 |
-| `src/data/settings.ts` | 偏好（IndexedDB）与 AI 配置（localStorage） |
+| `src/data/settings.ts` | 偏好（IndexedDB）；启动时清除旧版保存的 API Key |
 | `src/store.ts` | 用 liveQuery 订阅 entries 和 scenes，供各页面共享 |
 | `src/views/` | 页面：场景地图、收录、复习、词库、JLPT 词库、场景、演练、条目、设置、旧版收件箱 |
 | `src/components/` | 收录表单、确认卡、场景选择、朗读按钮、掌握度条等 |
@@ -29,9 +29,8 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 
 ## 外部请求
 
-只有以下三种，都由用户的操作触发：
+只有以下两种，都由用户的操作触发（AI 补全由用户自己复制粘贴，应用不调用任何 AI 接口）：
 
-- **Anthropic API**：用户点击 AI 补全、配置了密钥后自动整理，或者批量补中文时发出。浏览器直连，密钥只存在本机。
 - **Google 翻译朗读**：本机没有日语语音，或者选择了 Google 朗读时，播放 `translate.google.com/translate_tts`。页面设置了 `no-referrer`。
 - **mojidict.com**：新标签页打开查词网页。
 

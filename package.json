@@ -13,7 +13,6 @@
     "prebuild": "node scripts/prepare-morphology.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "dexie": "^4.4.7",
     "kuromoji": "0.1.2",
     "ts-fsrs": "^6.0.1",
