@@ -2,11 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ChatAiPanel from '../components/ChatAiPanel.vue'
+import DictSearch from '../components/DictSearch.vue'
 import DraftCard from '../components/DraftCard.vue'
 import EntryForm from '../components/EntryForm.vue'
 import { chatLimit, draftPrompt, matchByText, mergeFill, parseDraftReply } from '../data/chat-ai'
 import { confirmDraft, emptyForm, type FormValue } from '../data/entries'
-import { prepareMany, type Draft } from '../data/prepare'
+import { prepareMany, prepareOne, type Draft } from '../data/prepare'
+import type { LookupDetail } from '../data/lookup'
 import { preferences, savePreferences } from '../data/settings'
 import { sceneById, scenes } from '../store'
 
@@ -23,7 +25,7 @@ function read<T>(key: string, fallback: T): T {
 function write(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* 存储不可用时只在本页有效 */ }
 }
-const raw = ref<string>(read(inputKey, ''))
+const raw = ref<string>(typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : read(inputKey, ''))
 const drafts = ref<Draft[]>(read(draftsKey, []))
 watch(raw, value => write(inputKey, value))
 watch(drafts, value => write(draftsKey, value), { deep: true })
@@ -61,6 +63,16 @@ async function organize() {
   } finally {
     preparing.value = false
   }
+}
+
+// 从词典查询结果加入确认卡。
+async function addFromLookup(detail: LookupDetail) {
+  const draft = await prepareOne({ text: detail.word, meaning: '' }, {
+    scenes: scenes.value, fallbackScenes: presetScene ? [presetScene] : preferences.lastSceneIds, source: '',
+  })
+  if (detail.reading) draft.value.reading = detail.reading
+  drafts.value = [...drafts.value, draft]
+  if (raw.value.trim() === detail.word) raw.value = ''
 }
 
 function remove(key: string) {
@@ -170,6 +182,8 @@ async function saveManual(value: FormValue) {
         </div>
       </form>
     </section>
+
+    <DictSearch v-if="lineCount <= 1" :query="raw" @add="addFromLookup" />
 
     <div v-if="drafts.length" class="section-head">
       <h2>待确认 {{ drafts.length }} 条</h2>

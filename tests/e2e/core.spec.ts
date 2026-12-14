@@ -365,3 +365,37 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
   await expect(page.getByLabel('日语 *')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('kotoba-ai'))).toBeNull()
 })
+
+test('离线词典：收录时模糊查询，看中文意思、日语解释和例句，加入确认卡；中文反查；词条页显示词语关联', async ({ page }) => {
+  await page.goto('/#/add')
+  await page.getByLabel(/输入日语/).fill('会計')
+  const dict = page.getByRole('region', { name: '词典查询' })
+  await expect(dict.getByRole('button', { name: '查看 会計', exact: true })).toBeVisible()
+  await expect(dict.getByRole('button', { name: '查看 会計士' })).toBeVisible()
+  await dict.getByRole('button', { name: '查看 会計', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: '会計 词条详情' })
+  await expect(sheet.getByRole('heading', { name: '中文意思' })).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: '日语解释' })).toBeVisible()
+  await expect(sheet.locator('.defs li').first()).toContainText('支払')
+  await expect(sheet.getByText('かいけい', { exact: true })).toBeVisible()
+  await sheet.getByRole('button', { name: '＋ 加入确认卡' }).click()
+  await expect(sheet).toHaveCount(0)
+  const card = page.getByRole('article', { name: '待确认：会計' })
+  await expect(card).toContainText('日语解释：')
+  await card.getByRole('button', { name: '✓ 确认收录' }).click()
+  await expect(page.getByText('已收录「会計」')).toBeVisible()
+
+  // 中文反查。
+  await page.getByLabel(/输入日语/).fill('结账')
+  await expect(dict.getByRole('button', { name: '查看 会計', exact: true })).toBeVisible()
+  await expect(dict.getByRole('button', { name: '查看 会計', exact: true })).toContainText('✓')
+
+  // 词条页：词语关联，点未收录的词回到收录页查词典。
+  await page.goto('/#/library')
+  await page.getByRole('link', { name: /会計/ }).first().click()
+  const related = page.getByRole('region', { name: '和「会計」相关' })
+  await expect(related).toBeVisible()
+  await related.getByRole('link', { name: '会計士', exact: true }).click()
+  await expect(page.getByLabel(/输入日语/)).toHaveValue('会計士')
+  await expect(dict.getByRole('button', { name: '查看 会計士' })).toBeVisible()
+})

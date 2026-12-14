@@ -6,7 +6,7 @@ import { todayCounts } from '../data/review'
 import { emptyStats, groupScenes } from '../data/scenes'
 import { backupOverdue, preferences } from '../data/settings'
 import { mastery, masteryLabels, masteryOrder } from '../data/srs'
-import { entries, loaded, now, scenes, stats } from '../store'
+import { entries, loaded, now, sceneHue, scenes, stats } from '../store'
 
 const today = ref<{ due: number; fresh: number }>()
 watch([entries, now], async () => { today.value = await todayCounts(preferences.dailyNew) }, { immediate: true })
@@ -34,6 +34,7 @@ function hideMigration() {
     <div>
       <p class="kicker">{{ date }}</p>
       <h1>我的日语场景地图</h1>
+      <div class="spectrum" aria-hidden="true"><span v-for="scene in scenes" :key="scene.id" :style="{ background: `hsl(${sceneHue(scene.id)} 70% 55%)` }"></span></div>
     </div>
   </header>
 
@@ -77,14 +78,15 @@ function hideMigration() {
     <div v-for="group in groups" :key="group.name" class="scene-group">
       <h3>{{ group.name }}</h3>
       <div class="scene-grid">
-        <RouterLink v-for="scene in group.scenes" :key="scene.id" class="scene-tile" :to="'/scene/' + scene.id">
+        <RouterLink v-for="scene in group.scenes" :key="scene.id" class="scene-tile hued" :style="{ '--h': sceneHue(scene.id) }" :to="'/scene/' + scene.id">
+          <span class="grad" aria-hidden="true"></span>
           <span class="tile-top">
             <span class="tile-icon" aria-hidden="true">{{ scene.icon }}</span>
             <span v-if="stats.get(scene.id)?.due" class="badge" :title="'待复习 ' + stats.get(scene.id)?.due">{{ stats.get(scene.id)?.due }}</span>
           </span>
           <span class="tile-name">{{ scene.name }}</span>
-          <span class="tile-count muted">{{ stats.get(scene.id)?.total ?? 0 }} 条</span>
           <MasteryBar :stats="stats.get(scene.id) ?? emptyStats()" />
+          <span class="tile-meta"><span class="count">{{ stats.get(scene.id)?.total ?? 0 }} 条</span><span class="cta">进入 →</span></span>
         </RouterLink>
       </div>
     </div>

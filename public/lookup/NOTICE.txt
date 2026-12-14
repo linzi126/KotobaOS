@@ -1,0 +1,11 @@
+public/lookup/ —— 收录页「词典查询」离线数据
+
+由 scripts/build-lookup.py 生成：
+- index.json：可搜索词表（写法、读音、JLPT 级别、常用标记）。写法与读音来自
+  JMdict 常用词（jmdict-simplified 3.6.2+20261208010459，Copyright EDRDG，CC BY-SA 4.0，
+  https://www.edrdg.org/edrdg/licence.html），以及本应用的 JLPT 词库与 JLPT 中文词典（各自的许可见
+  public/jlpt-deck/NOTICE.txt、public/jlpt/NOTICE.txt）。不含英文义项。
+- ja-00.json … ja-31.json：日语解释和例句，来自日本語版ウィクショナリー（https://ja.wiktionary.org），
+  经 kaikki.org / wiktextract 提取（2026-12-13 数据），CC BY-SA 4.0（全文见同目录 CC-BY-SA-4.0.txt）。
+  修改：只保留每个词最多 4 条释义（每条最多 90 字）和 2 条不带出处的短例句；去掉古语、俗语和成人内容的义项。
+本数据以 CC BY-SA 4.0 发布。EDRDG 与 Wiktionary 不为本应用背书。

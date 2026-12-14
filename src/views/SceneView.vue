@@ -1,26 +1,35 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import EntryRow from '../components/EntryRow.vue'
 import MasteryBar from '../components/MasteryBar.vue'
 import { filterEntries } from '../data/entries'
 import { emptyStats } from '../data/scenes'
 import { mastery, masteryLabels, masteryOrder } from '../data/srs'
-import { entries, loaded, sceneById, stats } from '../store'
+import { normalized } from '../data/search-keys'
+import { preferences } from '../data/settings'
+import { entries, loaded, sceneById, sceneHue, stats } from '../store'
 
 const route = useRoute()
 const id = String(route.params.id)
 const scene = computed(() => sceneById.value.get(id))
 const sceneStats = computed(() => stats.value.get(id) ?? emptyStats())
 const list = computed(() => filterEntries(entries.value, { sceneId: id }, 'text'))
-const sections = computed(() => [...masteryOrder].reverse().map(level => ({
-  level, items: list.value.filter(entry => mastery(entry.card) === level),
+const filter = ref('')
+const shown = computed(() => {
+  const key = normalized(filter.value.trim())
+  if (!key) return list.value
+  return list.value.filter(entry => [entry.text, entry.reading, entry.meaning].some(value => normalized(value).includes(key)))
+})
+// 像一棵树：还没学会的在根部，颜色最浓；越熟悉颜色越淡。
+const levelHints: Record<string, string> = { new: '还没开始，颜色最浓', learning: '正在记，常回来看看', familiar: '基本记住了', mastered: '已经掌握，颜色最淡' }
+const sections = computed(() => [...masteryOrder].reverse().map((level, index) => ({
+  level, depth: index + 1, items: shown.value.filter(entry => mastery(entry.card) === level),
 })).filter(section => section.items.length))
 </script>
 
 <template>
-  <template v-if="scene">
-    <header class="page-head">
+  <div v-if="scene" class="hued-page" :style="{ '--h': sceneHue(scene.id) }">
+    <header class="page-head scene-head">
       <div>
         <p class="kicker"><RouterLink to="/">场景</RouterLink> · {{ scene.group }}</p>
         <h1><span aria-hidden="true">{{ scene.icon }}</span> {{ scene.name }}</h1>
@@ -41,13 +50,22 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
     </section>
 
     <p v-if="loaded && !list.length" class="empty">这个场景还没有表达。下次在{{ scene.name }}遇到不会的日语，就收录到这里。</p>
-    <section v-for="section in sections" :key="section.level" class="entry-section">
-      <h2><i :class="'dot m-' + section.level"></i>{{ masteryLabels[section.level] }} <span class="muted">{{ section.items.length }}</span></h2>
-      <ul class="entry-list">
-        <EntryRow v-for="entry in section.items" :key="entry.id" :entry="entry" />
-      </ul>
+    <template v-else>
+      <div class="grad-legend" aria-hidden="true"><span class="bar"></span><span>没学会（浓）→ 已掌握（淡）</span></div>
+      <input v-model="filter" type="search" class="search scene-filter" placeholder="在这个场景里搜索…" aria-label="在这个场景里搜索">
+    </template>
+    <section v-for="section in sections" :key="section.level" class="wgroup" :class="'lv' + section.depth">
+      <h2><span class="dot"></span>{{ masteryLabels[section.level] }}<span class="muted small">· {{ levelHints[section.level] }}（{{ section.items.length }}）</span></h2>
+      <div class="word-grid">
+        <RouterLink v-for="entry in section.items" :key="entry.id" class="word-card" :to="'/entry/' + entry.id">
+          <span v-if="preferences.showReading && entry.reading && entry.reading !== entry.text" class="r" lang="ja">{{ entry.reading }}</span>
+          <span class="w" lang="ja">{{ entry.text }}</span>
+          <span class="m">{{ entry.meaning || '（还没有中文意思）' }}</span>
+        </RouterLink>
+      </div>
     </section>
-  </template>
+    <p v-if="filter && !shown.length" class="empty">没有符合的表达。</p>
+  </div>
   <section v-else-if="loaded" class="card">
     <h1>找不到这个场景</h1>
     <RouterLink to="/">回到场景地图</RouterLink>

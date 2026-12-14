@@ -2,7 +2,8 @@
 // 结果只是草稿，用户确认后才写入词库。词典查不到的，可以复制提示词交给 AI 聊天补全（见 chat-ai.ts）。
 import { guessScenes } from './auto-scene'
 import { lookupJlpt } from './jlpt'
-import { cleanText, emptyForm, findSame, guessKind, parseBatch, type FormValue } from './entries'
+import { definitionNote, lookupJa } from './lookup'
+import { appendLines, cleanText, emptyForm, findSame, guessKind, parseBatch, type FormValue } from './entries'
 import { suggestReading } from './reading'
 import type { Entry, Scene } from './schema'
 
@@ -39,6 +40,12 @@ export async function prepareOne(line: { text: string; meaning: string }, option
     value.exampleMeaning = jlpt.exampleMeaning
     value.note = jlpt.note
     if (!jlpt.checked && !line.meaning) notes.push('中文意思为词典自动匹配，仅供参考。')
+  }
+  // 日语解释（日本語版ウィクショナリー）写进备注；没有例句时用它的例句。
+  const ja = value.kind === 'sentence' ? undefined : await lookupJa(text).catch(() => undefined)
+  if (ja) {
+    value.note = appendLines(value.note, definitionNote(ja.definitions))
+    if (!value.example && ja.examples[0]) value.example = ja.examples[0]
   }
 
   return {

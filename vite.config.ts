@@ -39,11 +39,16 @@ export default defineConfig({
         navigateFallback: 'index.html',
         importScripts: ['sw-legacy.js'],
         clientsClaim: true,
-        globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json', 'jlpt/jlpt-*.json', 'jlpt-deck/n*.json'],
+        globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json', 'jlpt/jlpt-*.json', 'jlpt-deck/n*.json', 'lookup/index.json'],
         globIgnores: ['morphology/**'],
         navigateFallbackDenylist: [/\/morphology\//],
         // 分词词典较大，首次推测读音时下载，之后离线可用。
         runtimeCaching: [{
+          // 日语解释分桶较多（约 3.4 MB），查到哪个下载哪个，之后离线可用。
+          urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/lookup\/ja-\d\d\.json$/.test(url.pathname),
+          handler: 'CacheFirst',
+          options: { cacheName: 'kotoba-lookup-ja-20261213', cacheableResponse: { statuses: [200] } },
+        }, {
           urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/morphology\/0\.1\.2\/(?:kuromoji\.js|dict\/[^/]+\.dat\.gz\.bin)$/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'kotoba-morphology-0.1.2', cacheableResponse: { statuses: [200] } },

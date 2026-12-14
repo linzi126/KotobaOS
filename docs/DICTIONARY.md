@@ -39,7 +39,22 @@
 - 用途：推测单词读音（`src/data/reading.ts`）。
 - 重建：`python scripts/build-dictionary.py <archive>`，脚本会校验 SHA-256。
 
-## 4. Kuromoji 分词（`public/morphology/`）
+## 4. 查词索引与日语解释（`public/lookup/`）
+
+- 来源：
+  - 索引：上面的 JLPT 词库、LDream 词典和 JMdict 常用词合并而成。
+  - 日语解释和例句：日本語版ウィクショナリー（ja.wiktionary），经 kaikki.org（wiktextract）导出的 JSONL。许可 CC BY-SA 4.0，见 `public/lookup/NOTICE.txt`。
+- `index.json`（约 0.9 MB，预缓存）：27,176 行，每行 `[写法, 读音, 级别, 常用标记]`，按 JLPT 级别和常用度排序。级别 5–1 对应 N5–N1，0 为无级别。JLPT 词库里外来词的「读音」常是英文原词，这类读音已去掉。
+- `ja-00.json` … `ja-31.json`（约 3.4 MB，第一次查到时下载并缓存）：21,414 个词的 `[词性, 日语解释[], 例句[]]`。
+  - 去掉古语、废语、粗俗和成人义项，以及只写「〜を参照」的条目；词形变化指向原词。
+  - 每个词最多 4 条解释（每条不超过 90 字）、2 个例句（不超过 60 字）。
+- 用途（`src/data/lookup.ts`）：
+  - 收录页输入一行时模糊查询：完全一致、前缀、包含（两个字以上），平假名和片假名都能查；也能用中文反查 JLPT 词库。
+  - 查词详情合并 JLPT 中文意思、日语解释、例句和共用汉字的相关词；加入确认卡时日语解释写进备注。
+  - 词条页的「词语关联」。
+- 重建：`python -I scripts/build-lookup.py <jmdict-common.zip> <kaikki-ja.jsonl>`，脚本会校验 JMdict 的 SHA-256。
+
+## 5. Kuromoji 分词（`public/morphology/`）
 
 - Kuromoji 0.1.2 + IPADIC（Apache 2.0），在 Web Worker 中运行。JMdict 查不到时，用它为短语和句子推测读音。
 - 资源约 17 MB，第一次用时下载，之后从缓存读取。

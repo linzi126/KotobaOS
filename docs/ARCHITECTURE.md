@@ -11,6 +11,7 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 | `src/data/entries.ts`、`scenes.ts` | 收录、查重、合并、编辑、批量写入与撤销；场景管理与统计 |
 | `src/data/srs.ts`、`review.ts` | FSRS 卡片、掌握度、题型选择；出题顺序、评分、撤销 |
 | `src/data/prepare.ts`、`auto-scene.ts` | 自动整理：推测类型、场景、读音，查重，查词典 |
+| `src/data/lookup.ts` | 离线查词索引、模糊查询与中文反查、日语解释、相关词 |
 | `src/data/jlpt-deck.ts`、`jlpt.ts` | JLPT 词库加载、查询、加入学习与撤销；离线中文词典查询 |
 | `src/data/dictionary.ts`、`morphology.ts`、`reading.ts` | JMdict 分桶查询、Kuromoji Worker、读音推测 |
 | `src/data/speech.ts` | 系统语音与 Google 在线朗读 |

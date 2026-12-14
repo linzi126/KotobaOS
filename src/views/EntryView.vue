@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RelatedWords from '../components/RelatedWords.vue'
 import { liveQuery } from 'dexie'
 import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -76,6 +77,8 @@ async function remove() {
     <section class="card">
       <EntryForm :key="formKey" :initial="initial" :editing-id="id" submit-label="保存修改" :busy="busy" @save="save" />
     </section>
+
+    <RelatedWords :entry="entry" />
 
     <section class="card" aria-labelledby="progress-title">
       <h2 id="progress-title">记忆进度</h2>

@@ -28,6 +28,9 @@ export function startStore() {
 
 export const sceneById = computed(() => new Map(scenes.value.map(scene => [scene.id, scene])))
 export const stats = computed(() => sceneStats(entries.value, now.value))
+/** 每个场景一个颜色（色相），按黄金角分布，相邻场景颜色区分明显。 */
+export const sceneHues = computed(() => new Map(scenes.value.map((scene, index) => [scene.id, Math.round((index * 137.508 + 150) % 360)])))
+export function sceneHue(id: string) { return sceneHues.value.get(id) ?? 270 }
 
 export function sceneNames(ids: string[]) {
   return ids.map(id => sceneById.value.get(id)).filter((scene): scene is Scene => Boolean(scene))
