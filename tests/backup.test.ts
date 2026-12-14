@@ -1,141 +1,89 @@
 import 'fake-indexeddb/auto'
-import Dexie from 'dexie'
+import { Rating } from 'ts-fsrs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { capture, KotobaDB } from '../src/data/db'
-import { libraryTextMatches } from '../src/data/library-search'
-import { exportBackup, parseBackup, restoreBackup } from '../src/data/backup'
+import { exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore } from '../src/data/backup'
+import { decryptBackup, encryptBackup, isEncryptedBackup } from '../src/data/backup-crypto'
+import { KotobaDB } from '../src/data/db'
+import { addEntry, updateEntry, type EntryInput } from '../src/data/entries'
+import { gradeEntry } from '../src/data/review'
+import { saveScene } from '../src/data/scenes'
 
+const base: EntryInput = { text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source: '', sceneIds: [] }
 let source: KotobaDB
 let target: KotobaDB
-
 beforeEach(() => {
-  source = new KotobaDB('test-source')
-  target = new KotobaDB('test-target')
+  source = new KotobaDB('backup-a-' + crypto.randomUUID())
+  target = new KotobaDB('backup-b-' + crypto.randomUUID())
 })
 afterEach(async () => { await source.delete(); await target.delete() })
 
-describe('本地数据与备份', () => {
-  it('原样保留多行文本，关闭后仍可读取', async () => {
-    const id = await capture('  差し支えない\n踏まえる  ', '  工作  ', source)
-    source.close()
-    await source.open()
-    expect(await source.inbox.get(id)).toMatchObject({
-      raw: '  差し支えない\n踏まえる  ', source: '工作', status: 'pending',
-    })
+describe('备份与恢复', () => {
+  it('完整导出并在另一台设备恢复；再次恢复全部相同；可以撤销', async () => {
+    const scene = await saveScene({ name: '餐厅', icon: '🍜', group: '生活' }, source)
+    const entry = await addEntry({ ...base, text: 'お会計お願いします', meaning: '麻烦结账', sceneIds: [scene.id] }, source)
+    await gradeEntry(entry.id, Rating.Good, 'recognize', source)
+    const backup = parseBackup(JSON.parse(JSON.stringify(await exportBackup(source))))
+    expect(backup.legacy).toBe(false)
+
+    expect(await previewRestore(backup, target)).toMatchObject({ entries: { add: 1 }, scenes: { add: 1 }, reviewLog: { add: 1 } })
+    expect(await restoreBackup(backup, target)).toEqual({ added: 3, updated: 0, kept: 0 })
+    expect(await target.entries.get(entry.id)).toEqual(await source.entries.get(entry.id))
+    expect((await previewRestore(backup, target)).entries).toEqual({ add: 0, same: 1, newer: 0, older: 0 })
+
+    expect(await undoLastRestore(target)).toBe(true)
+    expect(await target.entries.count()).toBe(0)
+    expect(await target.reviewLog.count()).toBe(0)
   })
 
-  it('恢复全部表并保留历史，重复导入幂等', async () => {
-    await capture('設計', '', source)
-    await source.table('settings').add({ id: 'retention', value: 0.9 })
-    const now = new Date().toISOString()
-    await source.knowledge.add({
-      id: 'item', kind: 'word', expression: '設計', original: '設計', kana: 'せっけい',
-      ruby: [], zh: '设计', ja: '', partOfSpeech: '名詞', collocations: [], synonyms: [],
-      antonyms: [], restrictions: [], scenes: [], register: '', source: '', context: '',
-      notes: '', favorite: false, stage: 1, encounters: 1, provenance: 'manual',
-      confirmed: true, createdAt: now, updatedAt: now,
-    })
-    await source.table('cards').add({
-      id: 'card', itemId: 'item', mode: 'recall', due: now, updatedAt: now,
-      scheduler: 'fsrs', schedulerVersion: 'test-fixture', state: { reps: 1 },
-    })
-    await source.table('reviews').add({
-      id: 'review', itemId: 'item', cardId: 'card', createdAt: now, rating: 3, snapshot: { reps: 1 },
-    })
-    await source.table('meanings').add({ id: 'meaning', itemId: 'item', ja: '構造を考える', zh: '规划结构', qualifier: '' })
-    await source.table('examples').add({ id: 'example', itemId: 'item', ja: '差分を確認します。', zh: '', source: '' })
-    await source.table('encounters').add({ id: 'encounter', itemId: 'item', createdAt: now, context: '旧仕様書の記述', source: '' })
-    const backup = await exportBackup(source)
-    for (const name of ['knowledge', 'meanings', 'examples', 'encounters'] as const) {
-      expect(backup.tables[name][0]).not.toHaveProperty('searchGrams')
+  it('同一条表达取较新的版本，本机较新的保留；撤销还原被覆盖的内容', async () => {
+    const entry = await addEntry({ ...base, text: '見直す', meaning: '旧意思' }, source, new Date('2026-12-01T00:00:00Z'))
+    await target.entries.put((await source.entries.get(entry.id))!)
+    await updateEntry(entry.id, { ...base, text: '見直す', meaning: '新意思', kind: 'word' }, source, new Date('2026-12-05T00:00:00Z'))
+    const newer = await exportBackup(source)
+    expect(await restoreBackup(newer, target)).toMatchObject({ updated: 1 })
+    expect((await target.entries.get(entry.id))?.meaning).toBe('新意思')
+    await undoLastRestore(target)
+    expect((await target.entries.get(entry.id))?.meaning).toBe('旧意思')
+
+    await updateEntry(entry.id, { ...base, text: '見直す', meaning: '本机更新', kind: 'word' }, target, new Date('2026-12-09T00:00:00Z'))
+    expect(await restoreBackup(newer, target)).toMatchObject({ kept: 1, updated: 0 })
+    expect((await target.entries.get(entry.id))?.meaning).toBe('本机更新')
+  })
+
+  it('读取旧版（v1）备份并转换；拒绝无效文件', async () => {
+    const legacy = {
+      format: 'kotoba-os', version: 1, exportedAt: '2026-11-01T00:00:00.000Z',
+      tables: {
+        knowledge: [{ id: 'k-1', kind: 'word', expression: '大丈夫', kana: 'だいじょうぶ', zh: '没关系', favorite: false, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }],
+        inbox: [], meanings: [], examples: [], tags: [], knowledgeTags: [], cards: [], reviews: [],
+      },
     }
-    expect(await restoreBackup(backup, target)).toEqual({ added: 8, identical: 0 })
-    expect((await exportBackup(target)).tables).toEqual(backup.tables)
-    expect((await libraryTextMatches('ぷらんをたてる', target)).wordIds).toEqual(new Set())
-    expect((await libraryTextMatches('规划结构', target)).relatedIds).toEqual(new Set(['item']))
-    expect((await libraryTextMatches('差分', target)).relatedIds).toEqual(new Set(['item']))
-    expect((await libraryTextMatches('旧仕様書', target)).relatedIds).toEqual(new Set(['item']))
-    await target.knowledge.update('item', { kana: 'ぷらんをたてる' })
-    expect((await libraryTextMatches('ぷらんをたてる', target)).wordIds).toEqual(new Set(['item']))
-    await target.knowledge.update('item', { kana: 'せっけい' })
-    expect(await restoreBackup(backup, target)).toEqual({ added: 0, identical: 8 })
+    const parsed = parseBackup(legacy)
+    expect(parsed.legacy).toBe(true)
+    expect(parsed.entries[0]).toMatchObject({ id: 'k-1', text: '大丈夫', meaning: '没关系', reading: 'だいじょうぶ' })
+    await restoreBackup(parsed, target)
+    expect(await target.entries.count()).toBe(1)
+
+    expect(() => parseBackup({ hello: 1 })).toThrow('不是 Kotoba OS')
+    const good = await exportBackup(source)
+    expect(() => parseBackup({ ...good, entries: [{ id: 'x' }] })).toThrow('无法通过校验')
+    const entry = await addEntry({ ...base, text: 'テスト' }, source)
+    const withOrphan = { ...(await exportBackup(source)), reviewLog: [{ id: 'r', entryId: 'missing', rating: 3, mode: 'recognize', before: entry.card, createdAt: entry.createdAt }] }
+    expect(() => parseBackup(withOrphan)).toThrow('不存在的表达')
   })
 
-  it('拒绝未知版本、重复 ID、无效关联和空白收录', async () => {
-    await expect(capture('  ', '', source)).rejects.toThrow('请输入')
-    const itemId = await capture('働く', '', source)
-    const backup = await exportBackup(source)
-    expect(() => parseBackup({ ...backup, version: 99 })).toThrow()
-    expect(() => parseBackup({
-      ...backup, tables: { ...backup.tables, inbox: [...backup.tables.inbox, ...backup.tables.inbox] },
-    })).toThrow('重复 ID')
-    expect(() => parseBackup({
-      ...backup, tables: { ...backup.tables, meanings: [{ id: 'orphan', itemId, zh: '', ja: '', qualifier: '' }] },
-    })).toThrow('无效关联')
-    expect(await target.inbox.count()).toBe(0)
+  it('加密备份使用随机盐和 IV，拒绝错误口令与篡改，解密后内容一致', async () => {
+    await addEntry({ ...base, text: '振り込み', meaning: '汇款' }, source)
+    const snapshot = await exportBackup(source)
+    const password = 'test-only backup phrase'
+    const first = await encryptBackup(snapshot, password)
+    const second = await encryptBackup(snapshot, password)
+    expect(isEncryptedBackup(first)).toBe(true)
+    expect(first.salt).not.toBe(second.salt)
+    expect(JSON.stringify(first)).not.toContain('振り込み')
+    await expect(decryptBackup(first, 'different password')).rejects.toThrow('口令不正确')
+    const altered = { ...first, ciphertext: (first.ciphertext[0] === 'A' ? 'B' : 'A') + first.ciphertext.slice(1) }
+    await expect(decryptBackup(altered, password)).rejects.toThrow('备份文件已损坏')
+    expect(await decryptBackup(first, password)).toMatchObject({ entries: snapshot.entries, legacy: false })
   })
-
-  it('后续表冲突时回滚前面已插入的原文', async () => {
-    await capture('設計', '', source)
-    await source.table('settings').add({ id: 'retention', value: 0.9 })
-    await target.table('settings').add({ id: 'retention', value: 0.8 })
-    await expect(restoreBackup(await exportBackup(source), target)).rejects.toThrow('合并已取消')
-    expect(await target.inbox.count()).toBe(0)
-    expect(await target.table('settings').get('retention')).toEqual({ id: 'retention', value: 0.8 })
-  })
-
-  it('升级 v1 到 v2 后保留数据，并能查询新增复合索引', async () => {
-    const old = new Dexie('test-source')
-    old.version(1).stores({ inbox: 'id,status,createdAt' })
-    const createdAt = '2026-12-11T00:00:00.000Z'
-    await old.table('inbox').add({ id: 'old', raw: '見直す', source: '', status: 'pending', createdAt, updatedAt: createdAt })
-    old.close()
-    const row = await source.inbox.where('[status+createdAt]').equals(['pending', createdAt]).first()
-    expect(row?.raw).toBe('見直す')
-  })
-  it('旧错题使用 v4 新索引查询，原因和原始引用保持', async () => {
-    const old = new Dexie('test-source')
-    old.version(3).stores({ mistakes: 'id,itemId,attemptId,createdAt' })
-    const createdAt = '2026-12-11T00:00:00.000Z'
-    const row = { id: 'old-mistake', itemId: 'item', attemptId: 'attempt', category: '听写错误', reason: '长音', retestIds: [], createdAt }
-    await old.table('mistakes').add(row)
-    old.close()
-    expect(await source.table('mistakes').where('[category+createdAt]').equals(['听写错误', createdAt]).first()).toEqual(row)
-  })
-
-
-  it('v4 升级为全文索引后匹配旧短语、多义项和长原文末尾', async () => {
-    const old = new Dexie('test-source')
-    old.version(4).stores({ knowledge: 'id,expression,kana,kind,stage,updatedAt,createdAt', meanings: 'id,itemId' })
-    await old.table('knowledge').add({ id: 'old-word', expression: '約束を守る', kana: 'やくそくをまもる',
-      original: '長い例文'.repeat(400) + '末尾にも記録がある', notes: 'ＡＢＣを確認' })
-    await old.table('meanings').add({ id: 'old-meaning', itemId: 'old-word', zh: '兑现承诺' })
-    old.close()
-    expect((await libraryTextMatches('やくそく', source)).wordIds).toEqual(new Set(['old-word']))
-    expect((await libraryTextMatches('兑现承诺', source)).relatedIds).toEqual(new Set(['old-word']))
-    expect((await libraryTextMatches('末尾にも記録', source)).wordIds).toEqual(new Set(['old-word']))
-    expect((await libraryTextMatches('abc', source)).wordIds).toEqual(new Set(['old-word']))
-    expect((await source.knowledge.get('old-word'))?.original.endsWith('記録がある')).toBe(true)
-  })
-
-  it('从 v5 升级后索引独立例句和遇见语境，更新或删除后不会残留命中', async () => {
-    const old = new Dexie('test-source')
-    old.version(5).stores({
-      knowledge: 'id,expression,kana,kind,stage,updatedAt,createdAt,encounters,*searchGrams',
-      meanings: 'id,itemId,*searchGrams',
-      examples: 'id,itemId',
-      encounters: 'id,itemId,createdAt',
-    })
-    await old.table('examples').add({ id: 'old-example', itemId: 'old-word', zh: '版本回退流程' })
-    await old.table('encounters').add({ id: 'old-encounter', itemId: 'old-word', context: '長い原文'.repeat(400) + '切替後に記録' })
-    old.close()
-    expect((await libraryTextMatches('回退流程', source)).relatedIds).toEqual(new Set(['old-word']))
-    expect((await libraryTextMatches('切替後に記録', source)).relatedIds).toEqual(new Set(['old-word']))
-    await source.table('examples').update('old-example', { zh: '中途恢复处理' })
-    expect((await libraryTextMatches('回退流程', source)).relatedIds).toEqual(new Set())
-    expect((await libraryTextMatches('恢复处理', source)).relatedIds).toEqual(new Set(['old-word']))
-    await source.table('encounters').delete('old-encounter')
-    expect((await libraryTextMatches('切替後に記録', source)).relatedIds).toEqual(new Set())
-  })
-
 })

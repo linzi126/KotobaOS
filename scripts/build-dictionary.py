@@ -1,4 +1,7 @@
-"""Convert the licensed JMdict common English release to per-key offline shards."""
+"""Convert the licensed JMdict common release to per-key offline reading shards.
+
+Only Japanese is kept: normalized written form -> list of kana readings. English glosses are dropped.
+"""
 import argparse
 import hashlib
 import json
@@ -52,9 +55,8 @@ def write_shards(archive, destination):
                         meanings.append(gloss)
                 if meanings:
                     key = normalize(expression)
-                    entry = [word["id"], kana, meanings]
-                    if entry not in groups[bucket(key)][key]:
-                        groups[bucket(key)][key].append(entry)
+                    if kana not in groups[bucket(key)][key]:
+                        groups[bucket(key)][key].append(kana)
     destination.mkdir(parents=True, exist_ok=True)
     for index, entries in enumerate(groups):
         (destination / f"common-{index:02}.json").write_text(

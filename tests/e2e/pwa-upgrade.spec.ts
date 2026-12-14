@@ -11,7 +11,7 @@ const types: Record<string, string> = {
   '.webmanifest': 'application/manifest+json', '.png': 'image/png',
 }
 
-test('PWA 更新等待确认，刷新后离线保留原文', async ({ browser }) => {
+test('PWA 更新等待确认，刷新后离线保留词库', async ({ browser }) => {
   test.setTimeout(90_000)
   const root = resolve('dist')
   const prefix = '/KotobaOS/'
@@ -43,29 +43,29 @@ test('PWA 更新等待确认，刷新后离线保留原文', async ({ browser })
   try {
     const page = await context.newPage()
     await page.goto(origin + prefix)
-    await page.getByLabel('日语原文').fill('更新前に保存した原文')
-    await page.getByText('稍后整理或补充来源', { exact: true }).click()
-    await page.getByRole('button', { name: '保存到收件箱' }).click()
-    await expect(page.getByText('已保存到收件箱。')).toBeVisible()
+    await page.goto(origin + prefix + '#/add?mode=manual')
+    await page.getByLabel('日语 *').fill('更新前に保存した表現')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.getByText('已收录「更新前に保存した表現」')).toBeVisible()
     await page.evaluate(() => navigator.serviceWorker.ready)
     await page.reload()
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
     await context.setOffline(true)
-    await page.getByRole('link', { name: '收件箱', exact: true }).click()
-    await expect(page.locator('.raw-text')).toContainText('更新前に保存した原文')
+    await page.getByRole('link', { name: /词库/ }).click()
+    await expect(page.locator('.entry-list')).toContainText('更新前に保存した表現')
     await context.setOffline(false)
     next = true
     await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update() })
     await expect(page.getByRole('heading', { name: '新版已就绪' })).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('meta[name="test-release"]')).toHaveCount(0)
-    await expect(page.locator('.raw-text')).toContainText('更新前に保存した原文')
+    await expect(page.locator('.entry-list')).toContainText('更新前に保存した表現')
     await page.getByRole('button', { name: '更新并刷新' }).click()
     await expect(page.locator('meta[name="test-release"]')).toHaveAttribute('content', 'next', { timeout: 20_000 })
-    await expect(page.locator('.raw-text')).toContainText('更新前に保存した原文')
+    await expect(page.locator('.entry-list')).toContainText('更新前に保存した表現')
     await context.setOffline(true)
     await page.reload()
     await expect(page.locator('meta[name="test-release"]')).toHaveAttribute('content', 'next')
-    await expect(page.locator('.raw-text')).toContainText('更新前に保存した原文')
+    await expect(page.locator('.entry-list')).toContainText('更新前に保存した表現')
   } finally {
     await context.close()
     server.closeAllConnections()

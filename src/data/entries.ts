@@ -1,0 +1,225 @@
+import { db } from './db'
+import { entrySchema, type Entry, type EntryKind } from './schema'
+import { normalized } from './search-keys'
+import { mastery, newCard, type Mastery } from './srs'
+
+export type EntryInput = Pick<Entry, 'text' | 'reading' | 'meaning' | 'example' | 'exampleMeaning' | 'note' | 'source' | 'sceneIds'>
+  & { kind?: EntryKind; starred?: boolean }
+
+/** 收录表单的内容。 */
+export type FormValue = Required<Pick<EntryInput, 'kind'>> & Omit<EntryInput, 'kind' | 'starred'>
+
+export function emptyForm(sceneIds: string[] = [], source = ''): FormValue {
+  return { kind: 'word', text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source, sceneIds }
+}
+
+export function cleanText(value: string) {
+  return value.normalize('NFC').replace(/\s+/gu, ' ').trim()
+}
+
+export function sameText(a: string, b: string) {
+  return normalized(cleanText(a)) === normalized(cleanText(b))
+}
+
+/** 粗略判断类型，保存前可以手动改。 */
+export function guessKind(text: string): EntryKind {
+  const value = cleanText(text)
+  if (/[。！？!?]/u.test(value) || [...value].length >= 18) return 'sentence'
+  if (/[\s、，,]/u.test(value) || [...value].length >= 8) return 'phrase'
+  return 'word'
+}
+
+function build(input: EntryInput, now: Date, current?: Entry): Entry {
+  const timestamp = now.toISOString()
+  const card = current?.card ?? newCard(now)
+  return entrySchema.parse({
+    id: current?.id ?? crypto.randomUUID(),
+    kind: input.kind ?? current?.kind ?? guessKind(input.text),
+    text: cleanText(input.text),
+    reading: input.reading.trim(),
+    meaning: input.meaning.trim(),
+    example: input.example.trim(),
+    exampleMeaning: input.exampleMeaning.trim(),
+    note: input.note.trim(),
+    source: input.source.trim(),
+    sceneIds: [...new Set(input.sceneIds)],
+    starred: input.starred ?? current?.starred ?? false,
+    card,
+    due: card.due,
+    createdAt: current?.createdAt ?? timestamp,
+    updatedAt: timestamp,
+  })
+}
+
+export async function findSame(text: string, database = db) {
+  const value = cleanText(text)
+  if (!value) return []
+  const candidates = await database.entries.where('text').anyOf([...new Set([value, normalized(value)])]).toArray()
+  if (candidates.length) return candidates
+  // 平假名与片假名写法不同时仍视为同一表达。
+  const key = normalized(value)
+  return database.entries.filter(entry => normalized(entry.text) === key).limit(5).toArray()
+}
+
+export async function addEntry(input: EntryInput, database = db, now = new Date()) {
+  const entry = build(input, now)
+  await database.entries.add(entry)
+  return entry
+}
+
+export async function updateEntry(id: string, input: EntryInput, database = db, now = new Date()) {
+  return database.transaction('rw', database.entries, async () => {
+    const current = await database.entries.get(id)
+    if (!current) throw new Error('这条表达已不存在。')
+    const entry = build(input, now, current)
+    await database.entries.put(entry)
+    return entry
+  })
+}
+
+export async function patchEntry(id: string, changes: Partial<Pick<Entry, 'starred' | 'sceneIds' | 'meaning' | 'reading' | 'example' | 'exampleMeaning' | 'note' | 'kind'>>, database = db) {
+  const current = await database.entries.get(id)
+  if (!current) throw new Error('这条表达已不存在。')
+  const entry = entrySchema.parse({ ...current, ...changes, updatedAt: new Date().toISOString() })
+  await database.entries.put(entry)
+  return entry
+}
+
+/** 删除表达及其复习记录。 */
+export async function deleteEntry(id: string, database = db) {
+  await database.transaction('rw', [database.entries, database.reviewLog], async () => {
+    await database.reviewLog.where('entryId').equals(id).delete()
+    await database.entries.delete(id)
+  })
+}
+
+/** 清空学习进度，下次作为新词出现。复习历史保留。 */
+export async function resetProgress(id: string, database = db, now = new Date()) {
+  const current = await database.entries.get(id)
+  if (!current) return
+  const card = newCard(now)
+  await database.entries.put({ ...current, card, due: card.due, updatedAt: now.toISOString() })
+}
+
+/** 批量粘贴：每行一条，「日语 ｜ 中文」「日语 = 中文」或用 Tab 分隔，中文可省略。 */
+export function parseBatch(raw: string) {
+  const seen = new Set<string>()
+  const items: { text: string; meaning: string }[] = []
+  for (const line of raw.split(/\r?\n/u)) {
+    const [left, ...rest] = line.split(/\t|｜|\||＝|=/u)
+    const text = cleanText(left ?? '')
+    if (!text || seen.has(normalized(text))) continue
+    seen.add(normalized(text))
+    items.push({ text, meaning: cleanText(rest.join(' ')) })
+  }
+  return items
+}
+
+/** 确认收录：词库里已有同一表达时，只补上新场景和空着的内容，不重复添加。 */
+export async function confirmDraft(value: FormValue, duplicateId?: string, database = db, now = new Date()) {
+  if (!duplicateId) return { entry: await addEntry(value, database, now), merged: false }
+  return database.transaction('rw', database.entries, async () => {
+    const existing = await database.entries.get(duplicateId)
+    if (!existing) return { entry: await addEntry(value, database, now), merged: false }
+    const entry = entrySchema.parse({
+      ...existing,
+      sceneIds: [...new Set([...existing.sceneIds, ...value.sceneIds])],
+      reading: existing.reading || value.reading.trim(),
+      meaning: existing.meaning && !existing.meaning.startsWith('（英）') ? existing.meaning : value.meaning.trim() || existing.meaning,
+      example: existing.example || value.example.trim(),
+      exampleMeaning: existing.exampleMeaning || value.exampleMeaning.trim(),
+      note: existing.note || value.note.trim(),
+      updatedAt: now.toISOString(),
+    })
+    await database.entries.put(entry)
+    return { entry, merged: true }
+  })
+}
+
+/** 批量收录在一个事务内完成。已有的表达不重复添加，只补上场景。 */
+export async function addBatch(items: { text: string; meaning: string; reading?: string }[], sceneIds: string[], source: string, database = db, now = new Date()) {
+  return database.transaction('rw', database.entries, async () => {
+    let added = 0
+    let merged = 0
+    for (const item of items) {
+      const [existing] = await findSame(item.text, database)
+      if (existing) {
+        const scenes = [...new Set([...existing.sceneIds, ...sceneIds])]
+        if (scenes.length !== existing.sceneIds.length || (!existing.meaning && item.meaning)) {
+          await database.entries.put({ ...existing, sceneIds: scenes, meaning: existing.meaning || item.meaning, updatedAt: now.toISOString() })
+        }
+        merged++
+        continue
+      }
+      await database.entries.add(build({
+        text: item.text, reading: item.reading ?? '', meaning: item.meaning, example: '', exampleMeaning: '', note: '', source, sceneIds,
+      }, now))
+      added++
+    }
+    return { added, merged }
+  })
+}
+
+export type EntryFilter = { query?: string; sceneId?: string; mastery?: Mastery | ''; kind?: EntryKind | ''; starred?: boolean }
+export type EntrySort = 'recent' | 'due' | 'text'
+
+export function filterEntries(entries: Entry[], filter: EntryFilter, sort: EntrySort = 'recent') {
+  const query = normalized(filter.query?.trim() ?? '')
+  const result = entries.filter(entry => {
+    if (filter.sceneId === '-') { if (entry.sceneIds.length) return false }
+    else if (filter.sceneId && !entry.sceneIds.includes(filter.sceneId)) return false
+    if (filter.mastery && mastery(entry.card) !== filter.mastery) return false
+    if (filter.kind && entry.kind !== filter.kind) return false
+    if (filter.starred && !entry.starred) return false
+    if (!query) return true
+    return [entry.text, entry.reading, entry.meaning, entry.example, entry.exampleMeaning, entry.note, entry.source]
+      .some(value => normalized(value).includes(query))
+  })
+  const order: Record<EntrySort, (a: Entry, b: Entry) => number> = {
+    recent: (a, b) => b.createdAt.localeCompare(a.createdAt),
+    due: (a, b) => a.due.localeCompare(b.due),
+    text: (a, b) => (a.reading || a.text).localeCompare(b.reading || b.text, 'ja'),
+  }
+  return result.sort(order[sort])
+}
+
+/** 需要补中文意思的表达：没有意思，或只有旧版迁移来的英文义项。 */
+export function needsMeaning(entry: Pick<Entry, 'meaning'>) {
+  return !entry.meaning.trim() || entry.meaning.startsWith('（英）')
+}
+
+type MeaningUndo = { at: string; rows: { id: string; meaning: string; reading: string; note: string }[] }
+
+/** 批量写入核对过的中文意思（一个事务），并记下原值，可以撤销。 */
+export async function applyMeanings(items: { id: string; meaning: string; reading: string }[], database = db, now = new Date()) {
+  return database.transaction('rw', [database.entries, database.settings], async () => {
+    const undo: MeaningUndo = { at: now.toISOString(), rows: [] }
+    for (const item of items) {
+      const entry = await database.entries.get(item.id)
+      if (!entry) continue
+      undo.rows.push({ id: entry.id, meaning: entry.meaning, reading: entry.reading, note: entry.note })
+      const old = entry.meaning.startsWith('（英）') ? entry.meaning.slice(3) : ''
+      await database.entries.put(entrySchema.parse({
+        ...entry, meaning: item.meaning.trim(), reading: entry.reading || item.reading.trim(),
+        note: old && !entry.note.includes(old) ? [entry.note, '英：' + old].filter(Boolean).join('\n').slice(0, 2000) : entry.note,
+        updatedAt: now.toISOString(),
+      }))
+    }
+    await database.settings.put({ id: 'meaning-undo', value: undo })
+    return undo.rows.length
+  })
+}
+
+export async function undoMeanings(database = db) {
+  return database.transaction('rw', [database.entries, database.settings], async () => {
+    const row = await database.settings.get('meaning-undo')
+    if (!row) return 0
+    const undo = row.value as MeaningUndo
+    for (const item of undo.rows) {
+      const entry = await database.entries.get(item.id)
+      if (entry) await database.entries.put({ ...entry, meaning: item.meaning, reading: item.reading, note: item.note })
+    }
+    await database.settings.delete('meaning-undo')
+    return undo.rows.length
+  })
+}

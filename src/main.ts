@@ -1,10 +1,11 @@
 import { createApp } from 'vue'
-import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { clearChunkReloadFlag, reloadForMissingChunk, rememberVersion } from './pwa'
 import App from './App.vue'
 import Home from './views/Home.vue'
-import Backup from './views/Backup.vue'
+import { ensureDefaultScenes } from './data/scenes'
+import { loadPreferences } from './data/settings'
+import { startStore } from './store'
 import './style.css'
 
 const router = createRouter({
@@ -15,19 +16,16 @@ const router = createRouter({
   },
   routes: [
     { path: '/', component: Home },
-    { path: '/inbox', component: () => import('./views/Inbox.vue') },
-    { path: '/inbox/:id', component: () => import('./views/Organize.vue') },
+    { path: '/add', component: () => import('./views/Add.vue') },
+    { path: '/review', component: () => import('./views/Review.vue') },
     { path: '/library', component: () => import('./views/Library.vue') },
-    { path: '/scenes', component: () => import('./views/Library.vue'), props: { scene: true } },
-    { path: '/study', component: () => import('./views/Study.vue') },
-    { path: '/practice', component: () => import('./views/Practice.vue') },
-    { path: '/dictation', component: () => import('./views/Study.vue'), props: { listening: true } },
-    { path: '/dictation/modes', component: () => import('./views/Practice.vue') },
-    { path: '/exercise/:id', component: () => import('./views/CustomPractice.vue') },
-    { path: '/analytics', component: () => import('./views/Analytics.vue') },
-    { path: '/mistakes', component: () => import('./views/Mistakes.vue') },
-    { path: '/backup', component: Backup },
-    { path: '/updates', component: () => import('./views/UpdateCenter.vue') },
+    { path: '/jlpt', component: () => import('./views/Jlpt.vue') },
+    { path: '/scene/:id', component: () => import('./views/SceneView.vue') },
+    { path: '/drill/:id', component: () => import('./views/Drill.vue') },
+    { path: '/entry/:id', component: () => import('./views/EntryView.vue') },
+    { path: '/scenes', component: () => import('./views/Scenes.vue') },
+    { path: '/settings', component: () => import('./views/Settings.vue') },
+    { path: '/inbox', component: () => import('./views/LegacyInbox.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -40,5 +38,13 @@ window.addEventListener('vite:preloadError', event => {
   if (reloadForMissingChunk()) event.preventDefault()
 })
 
-createApp(App).use(createPinia()).use(router).mount('#app')
-rememberVersion()
+async function boot() {
+  try {
+    await loadPreferences()
+    await ensureDefaultScenes()
+  } catch { /* 读取失败时界面会显示错误说明 */ }
+  startStore()
+  createApp(App).use(router).mount('#app')
+  rememberVersion()
+}
+void boot()

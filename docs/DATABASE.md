@@ -1,38 +1,62 @@
-# 数据库设计
+# 数据库
 
-IndexedDB 名称为 kotoba-os。Dexie v1 定义所有基础表，v2 对 inbox 增加状态与时间的复合索引，v3 增加学习卡模式、状态和到期索引，以及知识创建时间索引。v4 增加错题类别与创建时间索引，原有原因和关联不变。v5 增加词条及词义的搜索多值索引，并补建旧记录的索引，同时加入遇见次数排序索引。测试用旧版记录验证升级保留历史。记录 ID 稳定，时间统一 ISO UTC。文件备份格式版本独立。
+IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`，字段校验在 `src/data/schema.ts`（zod）。时间统一为 ISO UTC 字符串，ID 为 UUID。
 
-| 表 | 职责 |
+## 表（v7）
+
+| 表 | 索引 | 内容 |
+| --- | --- | --- |
+| `scenes` | `id,group,order` | 场景：`name`、`icon`、`group`（生活 / 职场 / 媒体 / 自定义）、`order`、`note` |
+| `entries` | `id,due,createdAt,updatedAt,kind,*sceneIds,text` | 表达：`kind`（word / phrase / sentence）、`text`、`reading`、`meaning`、`example`、`exampleMeaning`、`note`、`source`、`sceneIds[]`、`starred`、`card`（FSRS 状态）、`due` |
+| `reviewLog` | `id,entryId,createdAt` | 复习记录：`rating`（1–4）、`mode`（recognize / produce / cloze / legacy）、评分前的 `before` 卡片 |
+| `settings` | `id` | 键值，见下 |
+
+`card` 保存 ts-fsrs 的卡片字段（日期为 ISO 字符串，不保存已弃用的 `elapsed_days`）。`due` 冗余保存一份，便于按到期排序。
+
+### settings 中的键
+
+| id | 内容 |
 | --- | --- |
-| inbox、knowledge | 原文状态、统一知识点、释义、来源、人工确认与学习阶段 |
-| meanings、readings、examples | 多义项、独立读音、例句，索引 itemId |
-| tags、knowledgeTags | 标签分层、别名、维度、置信度与词义级关联 |
-| relations、encounters | 关联及原文出处，知识 ID 索引 |
-| cards、reviews | 到期索引、模式、FSRS 算法版本、历史快照 |
-| exercises、attempts、mistakes | 题库、答案、提示、错误及复测引用 |
-| usages、sessions | 真实使用和会话进度 |
-| settings、imports | 用户设置与导入记录 |
+| `preferences` | 每日新词数、朗读方式和语速、显示读音、上次使用的场景、上次备份时间 |
+| `scenes-seeded` | 默认场景只在第一次创建；之后删除的默认场景不会再出现 |
+| `legacy-migration` | 旧版数据迁移的时间和数量（表达、场景、复习记录、跳过的记录） |
+| `meaning-undo` | 最近一次批量补中文前的原值，用来撤销 |
+| `restore-undo` | 最近一次恢复备份前被覆盖或新增的内容，用来撤销 |
+| `jlpt-undo` | 最近一次从 JLPT 词库加入的新条目 ID，以及合并前的原条目，用来撤销 |
 
-全量备份在只读事务生成快照。恢复先校验类型、重复 ID、引用归属、标签层级，再于一个事务合并。相同内容跳过，冲突取消全次合并。后续支持删除时需事务清理关联且有明确确认。类型专有信息及能力证据完善后追加迁移和兼容测试。
+AI 密钥和模型保存在 localStorage `kotoba-ai`，不进数据库，也不进备份。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。
 
-FSRS 卡片日期以 ISO 格式保存在 JSON 状态中。提交评分时在同一事务更新卡片、写入复习日志、作答与适用的错题，并清理当前草稿。复测独立追加作答，引用保存在原错题记录里。早期知识可通过学习中心幂等补卡。
+## 版本与迁移
 
-加密备份是普通 JSON 的可选封装。Web Crypto 使用 600,000 轮 PBKDF2-SHA256 派生 AES-GCM-256 密钥，并为每次导出生成随机盐和 IV。口令不写入文件或数据库。解密通过完整性验证后，仍使用普通备份的严格校验及事务合并。备份提醒和上次生成时间为每个浏览器独立保存的偏好。
+- v1–v6 是旧版的表结构（inbox、knowledge、meanings、cards、reviews 等），定义原样保留，以便旧数据库能逐级升级。
+- v7 新增 `scenes`、`entries`、`reviewLog`。升级事务调用 `migrateLegacy`：
+  - 只有在 `entries` 为空、并且旧 `knowledge` 表有数据时才转换（`src/data/legacy.ts` 的 `convertLegacy`）。
+  - 旧表一律不删除、不修改。
+  - 场景：带 `scene:` 前缀的标签归到它的第一层场景，组名取根标签（daily → 生活，work → 职场）。
+  - 中文意思：依次取中文义项、日文义项，最后才用英文义项（加「（英）」前缀，之后可以批量补中文）。
+  - 例句：取自 examples 表，或者遇见原文。搭配、近义、反义和英文写进备注。
+  - 学习进度：保留旧版回忆卡的 FSRS 状态，复习记录导入为 `legacy` 模式。
+  - 没有日语的记录跳过，并计入 `skipped`。日期损坏的记录改用迁移时间。
+- 测试：`tests/migration.test.ts` 先用真实的 v6 结构写入旧数据，再升级到 v7 进行验证。
 
-学习会话将主动回忆和听写分开保存。每种模式记录本轮完成数及当前卡片草稿。复习记录和本轮完成数原子更新；重开只读取进度，开始下一轮时才归零。
+## 写入规则
 
-收件箱候选草稿保存在 sessions，ID 为 inbox-draft:<原文ID>。保存草稿和更新为待确认在同一事务；确认后同一入库事务删除草稿。导出和恢复沿用完整备份格式，无需数据库迁移。
+- 评分在一个事务内更新卡片并写复习记录。撤销评分时，恢复评分前的卡片并删除这条记录。
+- 删除表达时，同时删除它的复习记录。删除场景只解除关联，表达保留。
+- 批量写入（JLPT 加入、批量补中文、恢复备份、批量粘贴）都在单个事务里完成；前三种还会记下撤销信息。
+- JLPT 撤销不会删除已经复习过、或之后又修改过的条目。
 
-## 振假名与自编题
+## 备份（v2）
 
-`knowledge.annotations` 是可选字段，用指定原文与分段读音组成。验证要求分段依次拼接后完整重现原文，历史备份可省略该字段。主词条仍使用 `kana` 与 `ruby`，读音校正确认后同步到 `readings`。
+```json
+{ "format": "kotoba-os", "version": 2, "exportedAt": "…", "scenes": [], "entries": [], "reviewLog": [] }
+```
 
-自编题使用 `exercises.authored` 保存题型、片段或选项及展示答案。作答引用原题 ID，复习、错题与备份继续使用现有引用检查。两个字段均是可选数据，现有 IndexedDB 索引和表结构无需升级。
-
-听后复述保存为未评分作答，题目解释字段保留当次使用的原文。`attempts.retellAssessment` 是可选自评，允许主要信息完整、遗漏部分要点或需要再听三个值。旧作答没有该字段仍可导入，IndexedDB 索引无需变更。
-
-## 知识检索
-
-三字符起的查询可通过词条和词义的多值索引查找候选，再核对规范化后的完整文本。短查询和索引覆盖范围外的长文本保留逐项核对能力。索引包含词条原文、读音、词义、来源、备注、搭配及近反义。内部索引字段由数据库生成，从备份导出和内容冲突比较中排除，恢复旧版备份会重新生成。
-
-Dexie v6 的额外索引覆盖独立例句的原文、译文和来源，以及每次遇见的上下文和来源。查询将命中记录关联回知识点，并沿用词条的分页、排序及其余筛选。升级事务只补内部索引。编辑、删除及恢复备份时，相关查询随数据刷新。
+- 恢复流程：
+  1. 校验结构、重复 ID，以及指向不存在条目的复习记录。
+  2. 预览：新增 / 相同 / 备份较新 / 本机较新。
+  3. 在一个事务里合并：同一条表达取 `updatedAt` 较新的版本。
+  4. 被覆盖的内容存进 `restore-undo`，可以撤销。
+- 读取旧版 v1 备份时，先用 `convertLegacy` 转换。
+- 可选加密：PBKDF2-SHA256 600,000 轮派生 AES-GCM-256 密钥，每次导出用随机盐和 IV，口令不保存。
+- 测试：`tests/backup.test.ts`。

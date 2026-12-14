@@ -1,5 +1,5 @@
 import type { IpadicFeatures } from 'kuromoji'
-import { normalized } from './organize'
+import { normalized } from './search-keys'
 
 type Token = Pick<IpadicFeatures, 'surface_form' | 'basic_form' | 'reading' | 'pos' | 'pos_detail_1' | 'word_type'>
 type Analysis = { surface: string; lemma: string; kana: string }

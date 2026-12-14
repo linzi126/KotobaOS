@@ -1,5 +1,4 @@
-import type { KnowledgeItem } from './model'
-
+// 旧版表（v5/v6 升级）使用的检索索引计算，新版检索直接在内存中比对。
 export function normalized(value: string) {
   return value.normalize('NFKC').trim().toLowerCase().replace(/[ァ-ヶ]/g, letter => String.fromCharCode(letter.charCodeAt(0) - 96))
 }
@@ -17,7 +16,7 @@ export const indexedSearchFields = { knowledge: knowledgeSearchFields, ...relate
 export const longTextMarker = '\u0000'
 const textLimit = 1024
 
-type SearchableRow = Record<string, unknown> | KnowledgeItem
+type SearchableRow = Record<string, unknown>
 
 function searchableValues(row: SearchableRow, fields: readonly string[]) {
   return fields.flatMap(field => {

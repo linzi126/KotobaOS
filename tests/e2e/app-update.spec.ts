@@ -7,7 +7,7 @@ const notes = latestReleaseNotes(readFileSync('CHANGELOG.md', 'utf8'))!
 test('升级后显示本次更新内容，关闭后不再出现，首次打开不提示', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 915 })
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '我的日语词库' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的日语场景地图' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '已升级到新版本' })).toHaveCount(0)
   await page.evaluate(() => localStorage.setItem('kotoba-app-version', 'old-version'))
   await page.reload()
@@ -18,6 +18,6 @@ test('升级后显示本次更新内容，关闭后不再出现，首次打开�
   await notice.getByRole('button', { name: '知道了' }).click()
   await expect(notice).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('heading', { name: '我的日语词库' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的日语场景地图' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '已升级到新版本' })).toHaveCount(0)
 })

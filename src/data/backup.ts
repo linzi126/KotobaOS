@@ -1,110 +1,142 @@
 import { z } from 'zod'
 import { db, type KotobaDB } from './db'
-import { tables, type Row, type TableName } from './model'
-import { indexedSearchFields } from './search-keys'
+import { convertLegacy, type LegacyTables } from './legacy'
+import { entrySchema, reviewSchema, sceneSchema, type Entry, type ReviewLog, type Scene } from './schema'
 
-const names = Object.keys(tables) as TableName[]
+export const backupVersion = 2
 const envelope = z.strictObject({
   format: z.literal('kotoba-os'),
-  version: z.literal(1),
+  version: z.literal(backupVersion),
   exportedAt: z.iso.datetime(),
-  tables: z.record(z.string(), z.array(z.unknown())),
+  scenes: z.array(sceneSchema),
+  entries: z.array(entrySchema),
+  reviewLog: z.array(reviewSchema),
 })
-type Dataset = Record<TableName, Row[]>
-export type Backup = Omit<z.infer<typeof envelope>, 'tables'> & { tables: Dataset }
+export type Backup = z.infer<typeof envelope>
+const legacyEnvelope = z.object({
+  format: z.literal('kotoba-os'),
+  version: z.literal(1),
+  tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
+})
 
-export function parseBackup(value: unknown): Backup {
-  const file = envelope.parse(value)
-  if (Object.keys(file.tables).length !== names.length) throw new Error('备份数据表不完整。')
-  const data = {} as Dataset
-  for (const name of names) {
-    const rows = file.tables[name]
-    if (!Array.isArray(rows)) throw new Error('缺少数据表 ' + name)
-    data[name] = rows.map((row, index) => {
-      const result = tables[name].safeParse(row)
-      if (!result.success) throw new Error(name + ' 第 ' + (index + 1) + ' 行无效。')
-      return result.data
-    })
-    if (new Set(data[name].map(row => row.id)).size !== rows.length) throw new Error(name + ' 含重复 ID。')
-  }
-
-  const byId = Object.fromEntries(names.map(name => [name, new Map(data[name].map(row => [row.id, row]))])) as Record<TableName, Map<string, Row>>
-  function requireRow(name: TableName, value: unknown, itemId?: unknown) {
-    const row = typeof value === 'string' ? byId[name].get(value) : undefined
-    if (!row || (itemId !== undefined && row.itemId !== itemId)) throw new Error('备份存在无效关联 · ' + name)
-  }
-  for (const name of names) {
-    for (const row of data[name]) {
-      if ('itemId' in row) requireRow('knowledge', row.itemId)
-    }
-  }
-  for (const row of data.tags) {
-    const visited = new Set([row.id])
-    let parent = row.parentId
-    while (parent !== null) {
-      requireRow('tags', parent)
-      const target = byId.tags.get(parent as string)!
-      if (visited.has(target.id) || target.dimension !== row.dimension) throw new Error('备份存在无效标签层级。')
-      visited.add(target.id)
-      parent = target.parentId
-    }
-  }
-  for (const row of data.knowledgeTags) {
-    requireRow('tags', row.tagId)
-    if (row.meaningId !== null) requireRow('meanings', row.meaningId, row.itemId)
-  }
-  for (const row of data.relations) requireRow('knowledge', row.targetId)
-  for (const row of data.reviews) requireRow('cards', row.cardId, row.itemId)
-  for (const row of data.attempts) requireRow('exercises', row.exerciseId, row.itemId)
-  for (const row of data.mistakes) {
-    requireRow('attempts', row.attemptId, row.itemId)
-    for (const id of row.retestIds as string[]) requireRow('attempts', id, row.itemId)
-  }
-  return { ...file, tables: data }
+function unique<T extends { id: string }>(rows: T[], name: string) {
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error(name + '中有重复的 ID。')
 }
 
-function portableRow(name: TableName, row: Row) {
-  if (!Object.hasOwn(indexedSearchFields, name)) return row
-  const { searchGrams: _derived, ...data } = row
-  return data
+/** 读取备份：支持新版（v2）和旧版（v1，自动转换）。返回校验后的数据。 */
+export function parseBackup(value: unknown): Backup & { legacy: boolean } {
+  if (typeof value !== 'object' || value === null || (value as { format?: unknown }).format !== 'kotoba-os') {
+    throw new Error('这不是 Kotoba OS 的备份文件。')
+  }
+  const version = (value as { version?: unknown }).version
+  let backup: Backup
+  let legacy = false
+  if (version === 1) {
+    const old = legacyEnvelope.safeParse(value)
+    if (!old.success) throw new Error('旧版备份文件格式不完整。')
+    const converted = convertLegacy(old.data.tables as LegacyTables)
+    backup = { format: 'kotoba-os', version: backupVersion, exportedAt: new Date().toISOString(), scenes: converted.scenes, entries: converted.entries, reviewLog: converted.reviews }
+    legacy = true
+  } else {
+    const parsed = envelope.safeParse(value)
+    if (!parsed.success) throw new Error('备份文件无法通过校验：' + (parsed.error.issues[0]?.path.join('.') || '格式错误'))
+    backup = parsed.data
+  }
+  unique(backup.scenes, '场景')
+  unique(backup.entries, '表达')
+  unique(backup.reviewLog, '复习记录')
+  const entryIds = new Set(backup.entries.map(entry => entry.id))
+  if (backup.reviewLog.some(log => !entryIds.has(log.entryId))) throw new Error('复习记录引用了备份中不存在的表达。')
+  return { ...backup, legacy }
 }
 
 export async function exportBackup(database = db): Promise<Backup> {
-  return database.transaction('r', names, async () => {
-    const entries = await Promise.all(names.map(async name => [name, (await database.table<Row>(name).toArray()).map(row => portableRow(name, row))]))
-    return parseBackup({ format: 'kotoba-os', version: 1, exportedAt: new Date().toISOString(), tables: Object.fromEntries(entries) })
-  })
+  return database.transaction('r', [database.scenes, database.entries, database.reviewLog], async () => ({
+    format: 'kotoba-os' as const,
+    version: backupVersion as typeof backupVersion,
+    exportedAt: new Date().toISOString(),
+    scenes: await database.scenes.toArray(),
+    entries: await database.entries.toArray(),
+    reviewLog: await database.reviewLog.toArray(),
+  }))
 }
 
-function canonical(row: Row) {
-  return JSON.stringify(row, (_, value: unknown) => {
-    if (!value || Array.isArray(value) || typeof value !== 'object') return value
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
-  })
+type Plan = { add: number; same: number; newer: number; older: number }
+export type RestorePreview = Record<'scenes' | 'entries' | 'reviewLog', Plan>
+
+function canonical(row: object) {
+  return JSON.stringify(row, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)
 }
 
-export async function restoreBackup(input: unknown, database: KotobaDB = db) {
-  const backup = parseBackup(input)
-  return database.transaction('rw', names, async () => {
-    let added = 0
-    let identical = 0
-    for (const name of names) {
-      const rows = backup.tables[name]
-      const table = database.table<Row, string>(name)
-      for (let start = 0; start < rows.length; start += 1000) {
-        const batch = rows.slice(start, start + 1000)
-        const existing = await table.bulkGet(batch.map(row => row.id))
-        const additions = batch.filter((row, index) => {
-          const current = existing[index]
-          if (!current) return true
-          if (canonical(portableRow(name, current)) !== canonical(row)) throw new Error(name + ' 中有同 ID 的不同内容，合并已取消。')
-          identical++
-          return false
-        })
-        await table.bulkAdd(additions)
-        added += additions.length
-      }
+async function compare<T extends { id: string; updatedAt?: string; createdAt: string }>(rows: T[], table: { bulkGet(ids: string[]): Promise<(T | undefined)[]> }) {
+  const plan: Plan = { add: 0, same: 0, newer: 0, older: 0 }
+  const current = await table.bulkGet(rows.map(row => row.id))
+  const decisions = rows.map((row, index) => {
+    const existing = current[index]
+    if (!existing) { plan.add++; return 'add' as const }
+    if (canonical(existing) === canonical(row)) { plan.same++; return 'same' as const }
+    const incoming = row.updatedAt ?? row.createdAt
+    const local = existing.updatedAt ?? existing.createdAt
+    if (incoming > local) { plan.newer++; return { replace: existing } }
+    plan.older++
+    return 'keep' as const
+  })
+  return { plan, decisions }
+}
+
+export async function previewRestore(backup: Backup, database = db): Promise<RestorePreview> {
+  return {
+    scenes: (await compare(backup.scenes, database.scenes)).plan,
+    entries: (await compare(backup.entries, database.entries)).plan,
+    reviewLog: (await compare(backup.reviewLog, database.reviewLog)).plan,
+  }
+}
+
+type UndoRecord = { at: string; added: Record<string, string[]>; replaced: { scenes: Scene[]; entries: Entry[]; reviewLog: ReviewLog[] } }
+
+/**
+ * 合并备份：本机没有的记录加入；同一条记录取更新时间较新的版本；本机较新的保留不动。
+ * 整个过程在一个事务里完成，并记下撤销信息，可以用「撤销上次恢复」还原。
+ */
+export async function restoreBackup(backup: Backup, database: KotobaDB = db) {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+    const undo: UndoRecord = { at: new Date().toISOString(), added: {}, replaced: { scenes: [], entries: [], reviewLog: [] } }
+    const result = { added: 0, updated: 0, kept: 0 }
+    for (const name of ['scenes', 'entries', 'reviewLog'] as const) {
+      const rows = backup[name] as (Scene | Entry | ReviewLog)[]
+      const table = database.table(name)
+      const { decisions } = await compare(rows, table)
+      const writes: object[] = []
+      undo.added[name] = []
+      rows.forEach((row, index) => {
+        const decision = decisions[index]
+        if (decision === 'add') { writes.push(row); undo.added[name].push(row.id); result.added++ }
+        else if (decision === 'keep') result.kept++
+        else if (decision !== 'same') { writes.push(row); (undo.replaced[name] as object[]).push(decision.replace); result.updated++ }
+      })
+      await table.bulkPut(writes)
     }
-    return { added, identical }
+    await database.settings.put({ id: 'restore-undo', value: undo })
+    return result
   })
+}
+
+export async function undoLastRestore(database: KotobaDB = db) {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+    const row = await database.settings.get('restore-undo')
+    if (!row) return false
+    const undo = row.value as UndoRecord
+    for (const name of ['scenes', 'entries', 'reviewLog'] as const) {
+      await database.table(name).bulkDelete(undo.added[name] ?? [])
+      await database.table(name).bulkPut(undo.replaced[name] ?? [])
+    }
+    await database.settings.delete('restore-undo')
+    return true
+  })
+}
+
+export function backupFileName(now = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `kotoba-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.json`
 }

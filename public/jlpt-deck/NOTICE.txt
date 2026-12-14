@@ -1,0 +1,10 @@
+public/jlpt-deck/n5.json … n1.json —— JLPT 词库
+
+由 scripts/build-jlpt-deck.py 从「【egg rolls】JLPT N1-N5 一万词」(作者 5mdld，
+https://github.com/5mdld/anki-jlpt-decks，deck-source/notes.csv) 转换生成：
+只保留单词、读音、词性、简体中文释义、第一条例句及其中文、真题频度和片假名/拟声拟态词标记，
+去掉了 HTML 标记；没有使用音频、繁体中文和卡片模板。
+
+本数据按原作者的 CC BY-NC 4.0（署名—非商业性使用）许可提供，全文见同目录 CC-BY-NC-4.0.txt。
+只可用于非商业用途，不得售卖。原作者说明：凡在闲鱼、拼多多等平台付费售卖本牌组的，均未经作者授权。
+JLPT 没有官方词表，级别与频度分类由原作者整理，仅供参考。

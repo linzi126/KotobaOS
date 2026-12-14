@@ -1,0 +1,334 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+
+async function addEntry(page: Page, text: string, meaning: string, scene: string, example = '') {
+  await page.goto('/#/add?mode=manual')
+  await page.getByLabel('日语 *').fill(text)
+  await page.getByLabel('中文意思').fill(meaning)
+  const chip = page.getByRole('button', { name: scene, exact: false }).filter({ hasText: scene })
+  if (await chip.first().getAttribute('aria-pressed') !== 'true') await chip.first().click()
+  if (example) {
+    await page.getByText('原句、备注和来源').click()
+    await page.getByLabel('遇到时的原句 / 例句').fill(example)
+  }
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('已收录「' + text + '」')).toBeVisible()
+}
+
+test('首次打开：默认场景地图，收录后进入场景并在刷新后保留', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '我的日语场景地图' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /餐厅/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /会议/ })).toBeVisible()
+  await page.getByRole('link', { name: '收录第一条表达' }).click()
+  await page.getByRole('tab', { name: '手动填写' }).click()
+
+  await page.getByLabel('日语 *').fill('お会計お願いします')
+  await expect(page.getByRole('button', { name: '句子' })).toHaveAttribute('aria-pressed', 'false')
+  await page.getByLabel('中文意思').fill('麻烦结账')
+  await page.getByRole('button', { name: '🍜 餐厅' }).click()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('已收录「お会計お願いします」')).toBeVisible()
+  // 场景选择保留，表单清空，可以继续收录下一条。
+  await expect(page.getByLabel('日语 *')).toHaveValue('')
+  await expect(page.getByRole('button', { name: '🍜 餐厅' })).toHaveAttribute('aria-pressed', 'true')
+
+  await page.reload()
+  await page.getByRole('link', { name: '场景', exact: true }).click()
+  const tile = page.getByRole('link', { name: /餐厅/ })
+  await expect(tile).toContainText('1 条')
+  await tile.click()
+  await expect(page.getByRole('heading', { name: /餐厅/ })).toBeVisible()
+  await expect(page.getByText('お会計お願いします')).toBeVisible()
+  await expect(page.getByText('麻烦结账')).toBeVisible()
+})
+
+test('收录草稿在刷新后恢复，查重提示已有表达', async ({ page }) => {
+  await addEntry(page, '見直す', '重新审视', '会议')
+  await page.getByLabel('日语 *').fill('みなおす予定')
+  await page.reload()
+  await page.getByRole('tab', { name: '手动填写' }).click()
+  await expect(page.getByLabel('日语 *')).toHaveValue('みなおす予定')
+  await page.getByLabel('日语 *').fill('見直す')
+  await expect(page.getByText('词库里已有：')).toBeVisible()
+  await expect(page.getByRole('link', { name: '見直す（重新审视）' })).toBeVisible()
+})
+
+test('复习：认读题显示答案后评分，撤销后可以重新评分，完成后显示结束', async ({ page }) => {
+  await addEntry(page, '取り急ぎ', '先简单（回复）', '邮件')
+  await page.getByRole('link', { name: /复习/ }).first().click()
+  await expect(page.getByText('这是什么意思？')).toBeVisible()
+  await expect(page.locator('.target')).toContainText('取り急ぎ')
+  await expect(page.getByText('✉️ 邮件・文书')).toBeVisible()
+  await page.getByRole('button', { name: '显示答案' }).click()
+  await expect(page.getByText('先简单（回复）')).toBeVisible()
+  await page.getByRole('button', { name: /^简单/ }).click()
+  await expect(page.getByText('完成 1 条，今天的复习结束了')).toBeVisible()
+
+  await page.getByRole('button', { name: /撤销「取り急ぎ」/ }).click()
+  await expect(page.getByRole('button', { name: '显示答案' })).toBeVisible()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('4')
+  await expect(page.getByText('完成 1 条，今天的复习结束了')).toBeVisible()
+  await page.goto('/#/library')
+  await expect(page.locator('.entry-row')).toHaveCount(1)
+  await expect(page.locator('.entry-row .dot')).toHaveClass(/m-learning|m-familiar/)
+})
+
+test('场景演练：看中文说日语，不熟的加入今天的复习', async ({ page }) => {
+  await addEntry(page, '予約していた田中です', '我是预约过的田中', '餐厅')
+  await addEntry(page, 'おすすめは何ですか', '有什么推荐的吗', '餐厅')
+  await page.goto('/')
+  await page.getByRole('link', { name: /餐厅/ }).click()
+  await page.getByRole('link', { name: /场景演练/ }).click()
+  await page.getByRole('button', { name: '演练 10 条' }).click()
+  for (let index = 0; index < 2; index++) {
+    await expect(page.getByText('在餐厅里，你会怎么说？')).toBeVisible()
+    await page.getByRole('button', { name: '看答案' }).click()
+    await page.getByRole('button', { name: index === 0 ? '还不熟' : '能调出来' }).click()
+  }
+  await expect(page.getByText('演练完成：1 / 2 条能调出来')).toBeVisible()
+  await page.getByRole('button', { name: '把这些加入今天的复习' }).click()
+  await expect(page.getByText('已加入今天的复习')).toBeVisible()
+})
+
+test('自动整理（离线）：多行输入，自动推测场景，确认卡逐条确认或全部确认，词库检索、编辑和二次确认删除', async ({ page }) => {
+  await page.goto('/#/add')
+  await page.getByLabel(/输入日语/).fill('議事録｜会议记录\nお会計お願いします\n議事録')
+  await page.reload()
+  await expect(page.getByLabel(/输入日语/)).toHaveValue(/議事録/)
+  await page.getByRole('button', { name: '整理', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '待确认 2 条' })).toBeVisible()
+  const first = page.getByRole('article', { name: '待确认：議事録' })
+  await expect(first).toContainText('会议记录')
+  await expect(first).toContainText('🗣️ 会议')
+  const second = page.getByRole('article', { name: '待确认：お会計お願いします' })
+  await expect(second).toContainText('🍜 餐厅')
+  await expect(second.getByRole('link', { name: '在 MOJi 辞書中查看' })).toHaveAttribute('href', 'https://www.mojidict.com/searchText/' + encodeURIComponent('お会計お願いします'))
+  // 刷新后待确认的草稿仍在。
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '待确认 2 条' })).toBeVisible()
+  await second.getByRole('button', { name: '修改' }).click()
+  await page.getByLabel('中文意思').fill('麻烦结账')
+  await page.getByRole('button', { name: '确认收录', exact: true }).click()
+  await expect(page.getByText('已收录「お会計お願いします」')).toBeVisible()
+  await page.getByRole('article', { name: '待确认：議事録' }).getByRole('button', { name: '✓ 确认收录' }).click()
+  await expect(page.getByText('本次共 2 条')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /待确认/ })).toHaveCount(0)
+
+  await page.goto('/#/scene/scene-scene:restaurant')
+  await expect(page.getByText('麻烦结账')).toBeVisible()
+
+  await page.goto('/#/library')
+  await page.getByLabel('搜索').fill('记录')
+  await expect(page.locator('.entry-row')).toHaveCount(1)
+  await page.getByRole('link', { name: /議事録/ }).click()
+  await page.getByLabel('读音').fill('ぎじろく')
+  await page.getByRole('button', { name: '保存修改' }).click()
+  await expect(page.getByText('已保存。')).toBeVisible()
+  await page.getByRole('button', { name: '☆ 收藏' }).click()
+  await expect(page.getByRole('button', { name: '★ 已收藏' })).toBeVisible()
+
+  await page.getByRole('button', { name: '删除这条表达' }).click()
+  await page.getByRole('button', { name: '确认删除' }).click()
+  await expect(page).toHaveURL(/#\/library$/)
+  await expect(page.locator('.entry-row')).toHaveCount(1)
+})
+
+test('配置 AI 后只输入一个词：自动填写意思、例句并挑场景，确认即收录', async ({ page }) => {
+  const bodies: string[] = []
+  await page.route('https://api.anthropic.com/**', async route => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    bodies.push(route.request().postData() ?? '')
+    const fill = { reading: 'みなおす', meaning: '重新审视；重新评估', kind: 'word', example: '来週までに計画を見直します。', exampleMeaning: '下周之前重新审视计划。', note: '工作中常用，多用于计划、方案。', scenes: ['会议'] }
+    await route.fulfill({
+      status: 200, headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', stop_sequence: null,
+        content: [{ type: 'text', text: JSON.stringify(fill) }], usage: { input_tokens: 10, output_tokens: 10 },
+      }),
+    })
+  })
+  await page.goto('/#/settings')
+  await page.getByLabel('API Key').fill('sk-ant-test-only')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.goto('/#/add')
+  expect(bodies).toHaveLength(0)
+  await page.getByLabel(/输入日语/).fill('見直す')
+  await page.getByRole('button', { name: '✨ 整理' }).click()
+  const card = page.getByRole('article', { name: '待确认：見直す' })
+  await expect(card).toContainText('重新审视；重新评估')
+  await expect(card).toContainText('みなおす')
+  await expect(card).toContainText('🗣️ 会议')
+  await expect(card).toContainText('来週までに計画を見直します。')
+  expect(bodies).toHaveLength(1)
+  expect(bodies[0]).toContain('見直す')
+  expect(bodies[0]).toContain('claude-opus-5-5')
+  await card.getByRole('button', { name: '✓ 确认收录' }).click()
+  await page.goto('/#/library')
+  await expect(page.locator('.entry-row')).toContainText('重新审视；重新评估')
+  // 密钥不进入备份。
+  await page.goto('/#/settings')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载备份' }).click()
+  expect(await readFile(await (await download).path(), 'utf8')).not.toContain('sk-ant-test-only')
+})
+
+test('新建场景、在词库按场景筛选、删除场景后表达保留', async ({ page }) => {
+  await page.goto('/#/scenes')
+  await page.getByLabel('图标（emoji）').fill('💇')
+  await page.getByLabel('名称').fill('美容院')
+  await page.getByLabel('分组').fill('生活')
+  await page.getByRole('button', { name: '新建' }).click()
+  await expect(page.getByText('已新建「美容院」。')).toBeVisible()
+  await addEntry(page, '短めでお願いします', '请剪短一点', '美容院')
+  await page.goto('/#/scenes')
+  const row = page.locator('.scene-admin li').filter({ hasText: '美容院' })
+  await row.getByRole('button', { name: '删除' }).click()
+  await row.getByRole('button', { name: '确认' }).click()
+  await expect(page.locator('.scene-admin li').filter({ hasText: '美容院' })).toHaveCount(0)
+  await page.goto('/#/library?scene=-')
+  await expect(page.getByText('短めでお願いします')).toBeVisible()
+})
+
+test('备份下载后在另一台设备预览并恢复，可以撤销', async ({ page, browser }) => {
+  await addEntry(page, '振り込み', '汇款', '银行')
+  await page.goto('/#/settings')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载备份' }).click()
+  const file = await (await download).path()
+  const content = JSON.parse(await readFile(file, 'utf8'))
+  expect(content).toMatchObject({ format: 'kotoba-os', version: 2 })
+  expect(content.entries[0].text).toBe('振り込み')
+  await expect(page.getByText('备份文件已生成')).toBeVisible()
+
+  const other = await browser.newContext()
+  try {
+    const second = await other.newPage()
+    await second.goto('/#/settings')
+    await second.locator('input[type="file"]').setInputFiles(file)
+    await expect(second.getByText('表达：新增 1，')).toBeVisible()
+    await second.getByRole('button', { name: '确认恢复' }).click()
+    await expect(second.getByText(/恢复完成：新增 \d+ 条/)).toBeVisible()
+    await second.goto('/#/library')
+    await expect(second.getByText('振り込み')).toBeVisible()
+    await second.goto('/#/settings')
+    await second.getByRole('button', { name: '撤销上次恢复' }).click()
+    await expect(second.getByText('已撤销上次恢复。')).toBeVisible()
+    await second.goto('/#/library')
+    await expect(second.locator('.entry-row')).toHaveCount(0)
+  } finally { await other.close() }
+})
+
+test('朗读：有日语语音时用系统语音；没有时改用 Google 在线朗读且不带来源页', async ({ browser }) => {
+  const spoken: string[] = []
+  const withVoice = await browser.newContext()
+  await withVoice.exposeFunction('recordSpeech', (text: string) => { spoken.push(text) })
+  await withVoice.addInitScript(() => {
+    const voice = { name: 'Test JA', lang: 'ja_JP', localService: true, default: false, voiceURI: 'test' }
+    Object.defineProperty(window.speechSynthesis, 'getVoices', { value: () => [voice] })
+    Object.defineProperty(window.speechSynthesis, 'speak', {
+      value: (utterance: SpeechSynthesisUtterance) => {
+        ;(window as unknown as { recordSpeech(text: string): void }).recordSpeech(utterance.text + '|' + utterance.lang)
+        setTimeout(() => utterance.onend?.(new Event('end') as SpeechSynthesisEvent), 10)
+      },
+    })
+  })
+  try {
+    const page = await withVoice.newPage()
+    await addEntry(page, '恐れ入ります', '不好意思（客气）', '寒暄')
+    await page.goto('/#/library')
+    await page.locator('.entry-row').getByRole('button', { name: '朗读' }).click()
+    await expect.poll(() => spoken).toContain('恐れ入ります|ja-JP')
+  } finally { await withVoice.close() }
+
+  const noVoice = await browser.newContext()
+  await noVoice.addInitScript(() => {
+    Object.defineProperty(window.speechSynthesis, 'getVoices', { value: () => [] })
+  })
+  try {
+    const page = await noVoice.newPage()
+    const requests: { url: string; referer?: string }[] = []
+    await page.route('https://translate.google.com/**', async route => {
+      requests.push({ url: route.request().url(), referer: route.request().headers().referer })
+      await route.fulfill({ status: 503, body: '' })
+    })
+    await addEntry(page, '大丈夫です', '没问题', '寒暄')
+    await page.goto('/#/library')
+    await page.locator('.entry-row').getByRole('button', { name: '朗读' }).click()
+    await expect(page.getByRole('alert')).toContainText('Google 在线朗读加载失败')
+    expect(requests[0].url).toContain('tl=ja&q=' + encodeURIComponent('大丈夫です'))
+    expect(requests[0].referer).toBeUndefined()
+  } finally { await noVoice.close() }
+})
+
+test('手机宽度：底部导航、收录按钮和页面不横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await expect(nav).toBeVisible()
+  const box = (await nav.boundingBox())!
+  expect(box.y + box.height).toBeGreaterThan(740)
+  for (const name of ['复习', '词库', '设置', '场景']) {
+    await nav.getByRole('link', { name: new RegExp(name) }).click()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+  }
+  await page.getByRole('link', { name: '收录新表达' }).click()
+  await expect(page.getByRole('heading', { name: '收录' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+})
+
+test('设置：每日新词数、主题和版本信息', async ({ page }) => {
+  await page.goto('/#/settings')
+  await page.getByLabel('每天最多学新表达').fill('3')
+  await page.getByLabel('每天最多学新表达').blur()
+  await page.getByRole('radio', { name: '深色' }).click()
+  await page.reload()
+  await expect(page.getByLabel('每天最多学新表达')).toHaveValue('3')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.getByTestId('app-version')).toHaveText(/\S+-\d{12}/)
+  await expect(page.getByLabel('自动安装新版本')).toBeChecked()
+})
+
+test('JLPT 词库：按级别浏览、搜索，选词加入学习，撤销上次加入；收录时自动带出词库释义', async ({ page }) => {
+  await page.goto('/#/library')
+  await page.getByRole('link', { name: 'JLPT 词库' }).first().click()
+  await expect(page.getByRole('heading', { name: 'JLPT 词库' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'N5 共' })).toContainText('已收录 0 个')
+
+  await page.getByLabel('搜索 JLPT 单词').fill('高校')
+  await page.getByLabel('选择 高校', { exact: true }).check()
+  await page.getByRole('tab', { name: 'N3' }).click()
+  await expect(page.getByRole('tab', { name: 'N3' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByLabel('搜索 JLPT 单词').fill('')
+  await expect(page.getByLabel('真题频度')).toBeVisible()
+  await page.getByLabel('真题频度').selectOption('1')
+  await page.getByRole('button', { name: '选前 10 个' }).click()
+  await expect(page.getByText('已选 10 个')).toBeVisible()
+  await page.getByRole('button', { name: '加入学习…' }).click()
+  await expect(page.getByText('将加入 10 个新词')).toBeVisible()
+  await page.locator('.deck-confirm').getByRole('button', { name: /会议/ }).click()
+  await page.getByRole('button', { name: '确认加入' }).click()
+  await expect(page.getByText('已加入学习 10 个')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'N3 共' })).toContainText('已收录 10 个')
+
+  await page.getByRole('button', { name: '撤销上次加入' }).click()
+  await expect(page.getByText('已撤销：移除 10 个')).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'N3 共' })).toContainText('已收录 0 个')
+
+  await page.getByRole('tab', { name: 'N5' }).click()
+  await page.getByLabel('搜索 JLPT 单词').fill('高校')
+  await page.getByLabel('选择 高校', { exact: true }).check()
+  await page.getByRole('button', { name: '加入学习…' }).click()
+  await page.getByRole('button', { name: '确认加入' }).click()
+  await expect(page.getByText('已加入学习 1 个')).toBeVisible()
+  await page.goto('/#/library?q=高校')
+  await expect(page.locator('.entry-list')).toContainText('高中')
+
+  await page.goto('/#/add?mode=manual')
+  await page.getByLabel('日语 *').fill('会計')
+  await expect(page.getByText(/词典（JLPT N\d/)).toBeVisible()
+  await page.getByRole('button', { name: '采用' }).click()
+  await expect(page.getByLabel('中文意思')).not.toHaveValue('')
+})

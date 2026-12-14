@@ -5,3 +5,6 @@ test-results/
 *.local
 
 public/morphology/
+
+# 本地第三方工具，不提交
+3parts/

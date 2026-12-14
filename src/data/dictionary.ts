@@ -1,7 +1,7 @@
-import { normalized } from './organize'
+import { normalized } from './search-keys'
 
-export type DictionaryEntry = [id: string, kana: string, englishGlosses: string[]]
-const loaded = new Map<number, Promise<Record<string, DictionaryEntry[]>>>()
+/** JMdict 常用词：写法（规范化后）→ 读音列表。只保留日语，不含英文义项。 */
+const loaded = new Map<number, Promise<Record<string, string[]>>>()
 
 export function dictionaryBucket(key: string) {
   let hash = 0
@@ -9,7 +9,8 @@ export function dictionaryBucket(key: string) {
   return hash % 32
 }
 
-export async function lookupDictionary(expression: string) {
+/** 返回这个写法的读音（可能有多个）。 */
+export async function lookupDictionary(expression: string): Promise<string[]> {
   const key = normalized(expression)
   if (!key || key.length > 60) return []
   const bucket = dictionaryBucket(key)
@@ -18,7 +19,7 @@ export async function lookupDictionary(expression: string) {
     const file = 'dictionary/common-' + String(bucket).padStart(2, '0') + '.json'
     request = fetch(import.meta.env.BASE_URL + file).then(response => {
       if (!response.ok) throw new Error('词典数据暂时不可用。')
-      return response.json() as Promise<Record<string, DictionaryEntry[]>>
+      return response.json() as Promise<Record<string, string[]>>
     }).catch(error => {
       loaded.delete(bucket)
       throw error

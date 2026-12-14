@@ -1,0 +1,13 @@
+public/jlpt/jlpt-*.json —— 离线 JLPT 中文词典
+
+由 scripts/build-jlpt.py 从「小梦的词书」(LDream-wordbook, https://github.com/QZLDream/LDream-wordbook，
+程序代码 MIT) 附带的 shici/data/dict_ja.db（rev 2026.11.22）转换生成：只保留读音、中文意思（整理了词性前缀和分隔符）、
+JLPT 级别和一条带中文译文的例句。
+
+本数据以 CC BY-SA 4.0 发布（全文见同目录 CC-BY-SA-4.0.txt），原始数据来源与许可：
+- 日语词条与英文释义：JMdict，Electronic Dictionary Research and Development Group — CC BY-SA 4.0
+- 中文释义：维基词典（zh.wiktionary.org、en.wiktionary.org 翻译表，经 kaikki.org / wiktextract 提取）— CC BY-SA 4.0；
+  标记为自动匹配的中文由 JMdict 英文释义对照 ECDICT（MIT, Copyright (c) Linwei）生成
+- 例句与译文：Tatoeba（https://tatoeba.org）— CC BY 2.0 FR；部分中文译文由 opus-mt-en-zh（Helsinki-NLP, CC BY 4.0）机器翻译
+- JLPT 词表：Jonathan Waller, tanos.co.uk/jlpt，经 Bluskyo/JLPT_Vocabulary 整理 — CC BY
+JLPT 没有官方词表，级别仅供参考。
