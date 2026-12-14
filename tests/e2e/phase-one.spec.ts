@@ -4,6 +4,7 @@ test('手机收录、重开、离线、导出和跨浏览器上下文恢复', as
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/')
   await page.getByLabel('日语原文').fill('差し支えない\n切り戻す')
+  await page.getByText('稍后整理或补充来源', { exact: true }).click()
   await page.getByLabel('来源').fill('工作')
   await page.getByRole('button', { name: '保存到收件箱' }).click()
   await expect(page.getByRole('status')).toHaveText('已保存到收件箱。')
@@ -30,7 +31,7 @@ test('手机收录、重开、离线、导出和跨浏览器上下文恢复', as
     await expect(restored.getByRole('heading', { name: '备份预览' })).toBeVisible()
     await restored.getByRole('button', { name: '确认合并' }).click()
     await expect(restored.getByRole('status')).toContainText('新增 1 条')
-    await restored.getByRole('link', { name: '收件箱', exact: true }).click()
+    await restored.goto('/#/inbox')
     await expect(restored.locator('.raw-text')).toContainText('切り戻す')
   } finally {
     await migrated.close()

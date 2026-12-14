@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import InterfaceIcon from '../components/InterfaceIcon.vue'
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { capture } from '../data/db'
 import { useDashboard } from '../store'
@@ -18,6 +18,11 @@ const preparing = ref(false)
 const savedId = ref('')
 
 const status = ref('')
+onMounted(() => {
+  dashboard.refresh()
+  window.addEventListener('focus', dashboard.refresh)
+})
+onUnmounted(() => window.removeEventListener('focus', dashboard.refresh))
 const captureInput = ref<HTMLTextAreaElement>()
 function focusCapture() { captureInput.value?.focus() }
 async function save(organize = true) {
@@ -57,51 +62,47 @@ async function save(organize = true) {
 </script>
 
 <template>
-  <header class="page-heading dashboard-title"><p class="kicker">{{ date }}</p><h1>日语学习工作台</h1></header>
-  <section class="home-hero" aria-labelledby="today-title">
-    <div>
-      <h2 id="today-title">今天的复习</h2>
-      <p v-if="dashboard.loading">正在读取学习进度…</p>
-      <p v-else-if="dashboard.counts?.due">有 <strong>{{ dashboard.counts.due }}</strong> 张卡片到期，花几分钟回顾一下。</p>
-      <p v-else-if="dashboard.counts?.knowledge">今天暂时没有到期卡片，可以做一组专项练习。</p>
-      <p v-else>从一条日语笔记开始，建立自己的学习词库。</p>
-      <RouterLink v-if="dashboard.counts?.due" class="action-link" to="/study">进入今日学习 <InterfaceIcon name="arrow" /></RouterLink>
-      <RouterLink v-else-if="dashboard.counts?.knowledge" class="action-link" to="/practice">开始专项练习 <InterfaceIcon name="arrow" /></RouterLink>
-      <button v-else type="button" @click="focusCapture">收录第一条 <InterfaceIcon name="arrow" /></button>
-    </div>
-    <div class="hero-illustration" aria-hidden="true"><span></span><span></span><span></span></div>
-  </section>
-  <p v-if="remind && dashboard.counts && (dashboard.counts.inbox || dashboard.counts.knowledge)" class="notice">
-    建议备份当前学习数据。<RouterLink to="/backup">打开备份</RouterLink>
-  </p>
-  <div class="home-grid">
+  <header class="page-heading dashboard-title"><p class="kicker">{{ date }}</p><h1>我的日语词库</h1></header>
+  <div class="simple-home">
+    <section class="home-hero" aria-labelledby="today-title">
+      <h2 id="today-title">今日复习</h2>
+      <p v-if="dashboard.failed" role="alert">无法读取本地词库。</p>
+      <p v-else-if="dashboard.loading">正在读取学习进度…</p>
+      <dl v-else-if="dashboard.counts?.knowledge" class="today-counts">
+        <div><dt>到期复习</dt><dd>{{ dashboard.counts.due }}</dd></div>
+        <div><dt>待学新词</dt><dd>{{ dashboard.counts.fresh }}</dd></div>
+      </dl>
+      <p v-else>收录第一个词后，就可以开始练习。</p>
+      <div class="page-actions">
+        <RouterLink v-if="dashboard.counts?.knowledge" class="action-link" to="/study">
+          {{ dashboard.counts.due ? '开始复习' : dashboard.counts.fresh ? '学习新词' : '查看今日复习' }} <InterfaceIcon name="arrow" />
+        </RouterLink>
+        <button v-else-if="!dashboard.loading" type="button" @click="focusCapture">收录第一个词 <InterfaceIcon name="arrow" /></button>
+        <RouterLink v-if="dashboard.counts?.knowledge" class="listen-entry" to="/dictation">单词听写</RouterLink>
+      </div>
+    </section>
     <section class="panel capture" aria-labelledby="capture-title">
-      <h2 id="capture-title"><span class="section-icon"><InterfaceIcon name="plus" /></span>快速收录</h2>
-      <p class="muted">输入日语词汇或短语，一行一条。整理后确认入库。</p>
+      <h2 id="capture-title"><span class="section-icon"><InterfaceIcon name="plus" /></span>收录单词</h2>
       <form @submit.prevent="save()">
         <label for="capture-text">日语原文</label>
-        <textarea id="capture-text" ref="captureInput" v-model="raw" rows="5" spellcheck="false" :disabled="saving" placeholder="例　差し支えない"></textarea>
-        <label for="capture-source">来源 <span class="muted">（选填）</span></label>
-        <input id="capture-source" v-model="source" :disabled="saving" placeholder="例　工作会议、Todaii Japanese">
+        <textarea id="capture-text" ref="captureInput" v-model="raw" rows="3" spellcheck="false" :disabled="saving" placeholder="例如 見直す。多个词可换行粘贴。"></textarea>
         <div class="page-actions">
           <button type="submit" :disabled="saving || !raw.trim()">{{ preparing ? '正在整理…' : '自动整理' }}</button>
-          <button type="button" class="secondary" :disabled="saving || !raw.trim()" @click="save(false)">保存到收件箱</button>
+          <RouterLink v-if="dashboard.counts?.inbox" to="/inbox">收件箱</RouterLink>
         </div>
+        <details class="capture-options">
+          <summary>稍后整理或补充来源</summary>
+          <label for="capture-source">来源（选填）</label>
+          <input id="capture-source" v-model="source" :disabled="saving" placeholder="例　工作会议、Todaii Japanese">
+          <button type="button" class="secondary" :disabled="saving || !raw.trim()" @click="save(false)">保存到收件箱</button>
+        </details>
         <p v-if="status" role="status">{{ status }}
           <RouterLink v-if="savedId && !saving && status !== '已保存到收件箱。'" :to="'/inbox/' + savedId">查看原文</RouterLink>
         </p>
       </form>
     </section>
-    <section class="panel overview">
-      <h2><span class="section-icon"><InterfaceIcon name="books" /></span>学习进度</h2>
-      <p v-if="dashboard.failed" role="alert">无法读取本地数据库。</p>
-      <p v-else-if="dashboard.loading">读取中…</p>
-      <dl v-else-if="dashboard.counts">
-        <div><dt>待整理</dt><dd>{{ dashboard.counts.inbox }}</dd></div>
-        <div><dt>知识点</dt><dd>{{ dashboard.counts.knowledge }}</dd></div>
-        <div><dt>到期卡片</dt><dd>{{ dashboard.counts.due }}</dd></div>
-      </dl>
-      <RouterLink class="inline-link" to="/inbox">查看收件箱 <InterfaceIcon name="arrow" /></RouterLink>
-    </section>
   </div>
+  <p v-if="remind && dashboard.counts && (dashboard.counts.inbox || dashboard.counts.knowledge)" class="notice muted">
+    最近未备份。<RouterLink to="/backup">备份学习记录</RouterLink>
+  </p>
 </template>

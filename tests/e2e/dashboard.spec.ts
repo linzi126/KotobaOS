@@ -9,7 +9,7 @@ test('不同数量级的趋势、零值、峰值与触屏逐日查询', async ({
   const reviewed = [18, 9, 24, 14, 0, 23, 42, 21, 89, 52, 36, 10, 66, 41]
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/')
-  await expect(page.getByText('待整理', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的日语词库' })).toBeVisible()
   await page.evaluate(async ({ added, reviewed }) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('kotoba-os')
@@ -61,12 +61,13 @@ test('不同数量级的趋势、零值、峰值与触屏逐日查询', async ({
 
   const shots = process.env.KOTOBA_UI_SHOTS
   await page.reload()
-  await expect(page.locator('.home-hero')).toContainText(/有 6 张卡片到期/)
+  await expect(page.locator('.today-counts dd')).toHaveText(['0', '6'])
   if (shots) {
     await mkdir(shots, { recursive: true })
     await page.screenshot({ path: join(shots, 'home-desktop.png'), animations: 'disabled' })
   }
-  await page.getByRole('link', { name: '统计', exact: true }).click()
+  await page.getByRole('button', { name: '更多', exact: true }).click()
+  await page.getByRole('dialog', { name: '更多功能' }).getByRole('link', { name: '统计', exact: true }).click()
   const trend = page.getByRole('region', { name: '近 14 日新增与复习' })
   const totals = trend.locator('.trend-totals')
   const detail = trend.getByRole('complementary', { name: '单日数据' })

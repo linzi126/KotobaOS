@@ -63,26 +63,33 @@ export async function assignTag(itemId: string, tagId: string, meaningId: string
   })
 }
 
-export async function editSelectedKnowledge(itemIds: string[], changes: { tagId?: string; favorite?: boolean }, database = db) {
+export async function editSelectedKnowledge(itemIds: string[], changes: { tagId?: string; removeTagId?: string; favorite?: boolean }, database = db) {
   const ids = [...new Set(itemIds)]
-  if (!ids.length || (!changes.tagId && changes.favorite === undefined)) return 0
+  const { tagId, removeTagId, favorite } = changes
+  if (!ids.length || (!tagId && !removeTagId && favorite === undefined)) return 0
+  if (tagId && tagId === removeTagId) throw new Error('添加与移除需要选择不同标签。')
   return database.transaction('rw', ['knowledge', 'tags', 'knowledgeTags'], async () => {
     const items = await database.knowledge.bulkGet(ids)
     if (items.some(item => !item)) throw new Error('部分知识点已不存在，未保存任何更改。')
-    if (changes.tagId) {
+    if (tagId || removeTagId) {
       const tags = await listTags(database)
-      const tag = tags.find(row => row.id === changes.tagId)
-      if (!tag) throw new Error('标签已不存在，未保存任何更改。')
-      await ensureTag(tag, tags, database)
+      const addedTag = tags.find(row => row.id === tagId)
+      if ((tagId && !addedTag) || (removeTagId && !tags.some(row => row.id === removeTagId))) {
+        throw new Error('标签已不存在，未保存任何更改。')
+      }
       const links = database.table('knowledgeTags')
-      const existing = await links.where('[itemId+tagId]').anyOf(ids.map(id => [id, tag.id]))
-        .filter(link => link.meaningId === null).toArray()
-      const present = new Set(existing.map(link => link.itemId))
-      await links.bulkAdd(ids.filter(id => !present.has(id)).map(itemId => ({
-        id: crypto.randomUUID(), itemId, tagId: tag.id, meaningId: null, confirmed: true, confidence: null,
-      })))
+      const knowledgeLinks = (id: string) => links.where('[itemId+tagId]').anyOf(ids.map(itemId => [itemId, id]))
+        .filter(link => link.meaningId === null)
+      if (removeTagId) await knowledgeLinks(removeTagId).delete()
+      if (addedTag) {
+        await ensureTag(addedTag, tags, database)
+        const existing = await knowledgeLinks(addedTag.id).toArray()
+        const present = new Set(existing.map(link => link.itemId))
+        await links.bulkAdd(ids.filter(id => !present.has(id)).map(itemId => ({
+          id: crypto.randomUUID(), itemId, tagId: addedTag.id, meaningId: null, confirmed: true, confidence: null,
+        })))
+      }
     }
-    const favorite = changes.favorite
     if (favorite !== undefined) {
       await database.knowledge.where('id').anyOf(ids).modify({ favorite })
     }

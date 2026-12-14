@@ -17,6 +17,7 @@ import { kinds, normalized, taxonomy } from '../data/organize'
 import { editSelectedKnowledge, itemsWithTags, listTags, tagScope } from '../data/tags'
 import ItemTags from './ItemTags.vue'
 import UsageJournal from './UsageJournal.vue'
+import { reviewDate, type StudyCard } from '../data/study-card'
 import type { KnowledgeItem } from '../data/model'
 
 const routeProps = defineProps<{ scene?: boolean }>()
@@ -34,6 +35,7 @@ const onlyFavorites = ref(false)
 const batchMode = ref(false)
 const marked = ref<string[]>([])
 const batchTag = ref('')
+const batchRemoveTag = ref('')
 const batchFavorite = ref('')
 const batchSaving = ref(false)
 const batchMessage = ref('')
@@ -42,6 +44,7 @@ const stage = ref('')
 const page = ref(0)
 const revealed = ref(new Set<string>())
 const rows = ref<KnowledgeItem[]>()
+const loadingRows = ref(false)
 const active = ref<KnowledgeItem>()
 const meanings = ref<{ id: string; zh: string; ja: string; qualifier: string; en?: string; dictionaryId?: string }[]>([])
 const examples = ref<{ ja: string; zh: string }[]>([])
@@ -49,7 +52,36 @@ const encounters = ref<{ id: string; source: string; context: string }[]>([])
 const failure = ref('')
 const pageSize = 30
 const visibleRows = computed(() => rows.value?.slice(0, pageSize) ?? [])
-const selectedRows = computed(() => visibleRows.value.filter(row => marked.value.includes(row.id)))
+const memoryCards = ref(new Map<string, StudyCard>())
+watchEffect(onCleanup => {
+  const keys = visibleRows.value.map(row => [row.id, 'recall'])
+  memoryCards.value = new Map()
+  if (!keys.length) return
+  const subscription = liveQuery(() => db.table<StudyCard>('cards').where('[itemId+mode]').anyOf(keys).toArray()).subscribe({
+    next: cards => { memoryCards.value = new Map(cards.map(card => [card.itemId, card])) },
+    error: () => { memoryCards.value = new Map() },
+  })
+  onCleanup(() => subscription.unsubscribe())
+})
+
+function memoryStatus(card: StudyCard | undefined) {
+  if (!card) return '未排程'
+  if (card.state.state === 0) return '待学习'
+  const next = ' · 下次复习 ' + reviewDate(card.due)
+  if (card.state.state === 3) return '重新学习' + next
+  return (card.state.state === 2 ? '间隔复习中' : '学习中') + next
+}
+const currentPageIds = computed(() => new Set(visibleRows.value.map(row => row.id)))
+const selectedOnPage = computed(() => marked.value.filter(id => currentPageIds.value.has(id)).length)
+const allOnPage = computed(() => Boolean(selectedOnPage.value) && selectedOnPage.value === currentPageIds.value.size)
+const conflictingTags = computed(() => Boolean(batchTag.value) && batchTag.value === batchRemoveTag.value)
+
+function toggleAllOnPage() {
+  marked.value = allOnPage.value
+    ? marked.value.filter(id => !currentPageIds.value.has(id))
+    : [...new Set([...marked.value, ...currentPageIds.value])]
+}
+
 function toggleBatch() {
   batchMode.value = !batchMode.value
   marked.value = []
@@ -57,12 +89,13 @@ function toggleBatch() {
 }
 
 async function applyBatch() {
-  if (batchSaving.value || !selectedRows.value.length) return
+  if (batchSaving.value || !marked.value.length || conflictingTags.value) return
   batchSaving.value = true
   batchMessage.value = ''
   try {
-    const count = await editSelectedKnowledge(selectedRows.value.map(row => row.id), {
+    const count = await editSelectedKnowledge(marked.value, {
       tagId: batchTag.value || undefined,
+      removeTagId: batchRemoveTag.value || undefined,
       favorite: batchFavorite.value === '' ? undefined : batchFavorite.value === 'yes',
     })
     if (count) {
@@ -93,7 +126,7 @@ const scenePath = computed(() => {
   return path
 })
 const onlyWeak = ref(false)
-watch([page, query, type, tag, secondTag, additionalTags, sort, stage, onlyWeak, onlyFavorites, linkedId], () => { marked.value = [] })
+watch([query, type, tag, secondTag, additionalTags, stage, onlyWeak, onlyFavorites, linkedId, () => routeProps.scene], () => { marked.value = [] })
 const sceneCounts = ref<{ total: number; due: number; newItems: number; mastered: number; weak: Set<string> }>()
 
 function chooseScene(id: string) {
@@ -140,6 +173,7 @@ watchEffect(onCleanup => {
   const directId = linkedId.value
   const sortKey = sort.value
   const offset = page.value * pageSize
+  loadingRows.value = true
   const subscription = liveQuery(async () => {
     if (directId) {
       const item = await db.knowledge.get(directId)
@@ -166,8 +200,13 @@ watchEffect(onCleanup => {
     const records = direction === 1 ? index : index.reverse()
     return records.filter(matchesRow).offset(offset).limit(pageSize + 1).toArray()
   }).subscribe({
-    next: value => { rows.value = value; failure.value = '' },
-    error: () => { failure.value = '知识库读取失败。' },
+    next: value => {
+      rows.value = value
+      failure.value = ''
+      loadingRows.value = false
+      if (offset && !value.length) page.value = 0
+    },
+    error: () => { failure.value = '知识库读取失败。'; loadingRows.value = false },
   })
   onCleanup(() => subscription.unsubscribe())
 })
@@ -197,6 +236,8 @@ watch(linkedId, async (id, _, onCleanup) => {
 }, { immediate: true })
 
 async function reportDeletion() {
+  const deletedId = active.value?.id
+  marked.value = marked.value.filter(id => id !== deletedId)
   active.value = undefined
   page.value = 0
   if (linkedId.value) await router.replace({ path: '/library' })
@@ -220,7 +261,10 @@ async function csv() {
 </script>
 
 <template>
-  <div class="page-heading"><h1>{{ routeProps.scene ? '场景学习' : '知识库' }}</h1></div>
+  <div class="page-heading">
+    <h1>{{ routeProps.scene ? '场景学习' : '知识库' }}</h1>
+    <RouterLink v-if="!routeProps.scene && visibleRows.length" class="inline-link workflow" to="/study">去复习</RouterLink>
+  </div>
   <section v-if="routeProps.scene" class="panel workflow">
     <h2>选择学习场景</h2>
     <div v-if="scenePath.length" class="scene-picker" aria-label="当前场景路径">
@@ -248,8 +292,10 @@ async function csv() {
     <button class="secondary" type="button" @click="router.replace({ path: '/library' })">查看全部知识</button>
   </div>
   <section v-else class="panel workflow">
+    <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义或例句" @input="page = 0"></label>
+    <details class="workflow" :open="routeProps.scene || undefined">
+      <summary>筛选与管理</summary>
     <div class="form-grid">
-      <label>搜索知识<input v-model="query" placeholder="汉字、假名、释义" @input="page = 0"></label>
       <label>类型<select v-model="type" @change="page = 0"><option value="">全部</option><option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option></select></label>
       <label>标签<select aria-label="标签" v-model="tag" @change="chooseScene(tag)"><option value="">全部</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
       <label>同时包含标签<select aria-label="同时包含标签" v-model="secondTag" @change="page = 0"><option value="">不限</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option></select></label>
@@ -276,20 +322,28 @@ async function csv() {
       <button class="secondary" type="button" :disabled="batchSaving" :aria-pressed="batchMode" @click="toggleBatch">{{ batchMode ? '结束批量编辑' : '批量编辑' }}</button>
     </div>
     <form v-if="batchMode" class="workflow" @submit.prevent="applyBatch">
-      <p>已选 {{ selectedRows.length }} 条 · 仅编辑当前页</p>
-      <button type="button" class="secondary" :disabled="batchSaving || !visibleRows.length"
-        @click="marked = selectedRows.length === visibleRows.length ? [] : visibleRows.map(row => row.id)">{{ selectedRows.length && selectedRows.length === visibleRows.length ? '取消全选' : '全选本页' }}</button>
+      <p aria-live="polite">已选 {{ marked.length }} 条 · 本页 {{ selectedOnPage }} 条</p>
+      <div class="page-actions">
+        <button type="button" class="secondary" :disabled="batchSaving || loadingRows || !visibleRows.length"
+          @click="toggleAllOnPage">{{ allOnPage ? '取消本页选择' : '全选本页' }}</button>
+        <button type="button" class="secondary" :disabled="batchSaving || !marked.length" @click="marked = []">清空选择</button>
+      </div>
       <div class="form-grid">
         <label>批量添加标签<select v-model="batchTag" :disabled="batchSaving">
           <option value="">不添加</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option>
+        </select></label>
+        <label>批量移除词条标签<select v-model="batchRemoveTag" :disabled="batchSaving">
+          <option value="">不移除</option><option v-for="label in availableTags" :key="label.id" :value="label.id">{{ label.label }}</option>
         </select></label>
         <label>批量收藏<select v-model="batchFavorite" :disabled="batchSaving">
           <option value="">保持原样</option><option value="yes">设为收藏</option><option value="no">取消收藏</option>
         </select></label>
       </div>
-      <button type="submit" :disabled="batchSaving || !selectedRows.length || (!batchTag && !batchFavorite)">应用修改</button>
+      <p v-if="conflictingTags" role="alert">添加与移除需要选择不同标签。</p>
+      <button type="submit" :disabled="batchSaving || !marked.length || conflictingTags || (!batchTag && !batchRemoveTag && !batchFavorite)">应用修改</button>
     </form>
     <p v-if="batchMessage" role="status">{{ batchMessage }}</p>
+    </details>
   </section>
   <p v-if="failure" role="alert">{{ failure }}</p>
   <p v-else-if="!rows">读取中…</p>
@@ -297,17 +351,18 @@ async function csv() {
   <template v-else>
     <article v-for="row in visibleRows" :key="row.id" class="panel inbox-row">
       <label v-if="batchMode && !linkedId" class="check">
-        <input v-model="marked" type="checkbox" :value="row.id" :disabled="batchSaving">选择 <span lang="ja">{{ row.expression }}</span>
+        <input v-model="marked" type="checkbox" :value="row.id" :disabled="batchSaving || loadingRows">选择 <span lang="ja">{{ row.expression }}</span>
       </label>
       <h2 lang="ja">
         <ruby v-if="row.ruby.length && (mode === 'full' || (mode === 'smart' && row.stage < 3) || (mode === 'test' && revealed.has(row.id)))"><template v-for="(part, key) in row.ruby" :key="key">{{ part.text }}<rt>{{ part.reading }}</rt></template></ruby>
         <template v-else>{{ row.expression }}</template>
       </h2>
       <p>{{ row.zh || row.ja || row.en || '释义待补充' }}</p>
-      <p class="muted">{{ kinds[row.kind] }} · L{{ row.stage }} · 遇见 {{ row.encounters }} 次</p>
+      <p class="muted">{{ memoryStatus(memoryCards.get(row.id)) }}</p>
       <button v-if="mode === 'test' && row.ruby.length" class="secondary" type="button" @click="revealed.has(row.id) ? revealed.delete(row.id) : revealed.add(row.id)">{{ revealed.has(row.id) ? '隐藏假名' : '显示假名' }}</button>
       <button type="button" class="secondary" @click="active?.id === row.id ? active = undefined : show(row)">{{ active?.id === row.id ? '收起详情' : '知识详情' }}</button>
       <div v-if="active?.id === row.id" class="workflow">
+        <p class="muted">{{ kinds[row.kind] }} · L{{ row.stage }} · 遇见 {{ row.encounters }} 次</p>
         <RubyEditor :item="active" :text="active.expression" @saved="active = $event" />
         <div v-for="meaning in meanings" :key="meaning.id">
           <p>{{ meaning.zh }} <RubyText v-if="meaning.ja" :text="meaning.ja" :parts="rubyFor(active, meaning.ja)" :stage="active.stage" />
@@ -337,9 +392,9 @@ async function csv() {
       </div>
     </article>
     <div class="pager">
-      <button type="button" class="secondary" :disabled="!page" @click="page--">上一页</button>
+      <button type="button" class="secondary" :disabled="!page || loadingRows" @click="page--">上一页</button>
       <span>第 {{ page + 1 }} 页</span>
-      <button type="button" class="secondary" :disabled="rows.length <= pageSize" @click="page++">下一页</button>
+      <button type="button" class="secondary" :disabled="rows.length <= pageSize || loadingRows" @click="page++">下一页</button>
     </div>
   </template>
 </template>

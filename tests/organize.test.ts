@@ -181,3 +181,20 @@ it('批量添加词条级标签和收藏，重复提交保留唯一关联，失�
   await editSelectedKnowledge([ids[1]], { favorite: false }, database)
   expect((await database.knowledge.bulkGet(ids)).map(item => item?.favorite)).toEqual([true, false])
 })
+
+it('批量移除词条标签时保留同名词义标签，标签无效时不修改收藏', async () => {
+  const inboxId = await capture('運用', '', database)
+  const candidate = { ...draft('運用', inboxId, ''), meanings: [{ zh: '系统维护', ja: '', qualifier: '' }] }
+  const [id] = await confirmCandidates(inboxId, [{ candidate }], 'manual', database)
+  const meaning = await database.table('meanings').where('itemId').equals(id).first()
+  await assignTag(id, 'domain:it', meaning.id, true, database)
+  await editSelectedKnowledge([id], { tagId: 'domain:it' }, database)
+  await expect(editSelectedKnowledge([id], { removeTagId: 'missing', favorite: true }, database)).rejects.toThrow('标签已不存在')
+  await expect(editSelectedKnowledge([id], { tagId: 'domain:it', removeTagId: 'domain:it' }, database)).rejects.toThrow('不同标签')
+  expect((await database.knowledge.get(id))?.favorite).toBe(false)
+  await editSelectedKnowledge([id], { tagId: 'scene:work', removeTagId: 'domain:it', favorite: true }, database)
+  expect(await database.table('knowledgeTags').where('[itemId+tagId]').equals([id, 'domain:it']).toArray())
+    .toEqual([expect.objectContaining({ meaningId: meaning.id })])
+  expect(await itemsWithTags(['scene:work'], database)).toEqual(new Set([id]))
+  expect((await database.knowledge.get(id))?.favorite).toBe(true)
+})

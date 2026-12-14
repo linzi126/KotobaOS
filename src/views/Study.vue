@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RubyText from '../components/RubyText.vue'
+import InterfaceIcon from '../components/InterfaceIcon.vue'
 import VoiceDiagnostics from '../components/VoiceDiagnostics.vue'
 import { rubyFor } from '../data/ruby'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -9,10 +10,11 @@ import { db } from '../data/db'
 import { commitReview, enrollExisting, getPlan, nextCard, readStudyDraft, readStudyRound, resetStudyRound, resumeStudyCard, saveStudyDraft } from '../data/study'
 import { answerHints, compareDictation, gradeDictation } from '../data/dictation'
 import { useJapanesePlayer } from '../data/japanese-player'
-import type { StudyMode } from '../data/study-card'
+import { reviewDate, type StudyMode } from '../data/study-card'
 
 const router = useRouter()
-const mode = ref<StudyMode>('recall')
+const props = defineProps<{ listening?: boolean }>()
+const mode: StudyMode = props.listening ? 'dictation' : 'recall'
 const minutes = ref(30)
 const retention = ref(90)
 const newItems = ref(8)
@@ -32,28 +34,39 @@ const completed = ref(0)
 const busy = ref(false)
 const message = ref('')
 const audioMessage = ref('')
-const gradeOptions = [
-  [Rating.Again, '忘记了'], [Rating.Hard, '很困难'], [Rating.Good, '记得'], [Rating.Easy, '很熟练'],
-] as const
+const savedDictation = ref('')
+const practiceOpen = ref(false)
+const practiceAnswer = ref('')
+const practiceChecked = ref(false)
 const dictationCorrect = computed(() => task.value && gradeDictation(answer.value, task.value.item.expression, task.value.item.kana))
-const differences = computed(() => task.value && mode.value === 'dictation' && revealed.value && !dictationCorrect.value
+const differences = computed(() => task.value && props.listening && revealed.value && !dictationCorrect.value && answer.value.trim()
   ? compareDictation(answer.value, task.value.item.expression, task.value.item.kana) : undefined)
+const practiceCorrect = computed(() => task.value && gradeDictation(practiceAnswer.value, task.value.item.expression, task.value.item.kana))
 const diffLabels = { missing: '漏写', extra: '多写', wrong: '写错' }
 const gloss = computed(() => task.value?.item.zh || task.value?.item.ja || task.value?.item.en || '')
 const hintOptions = computed(() => task.value ? answerHints(task.value.item.kana || task.value.item.expression) : [])
+const listeningPrompt = computed(() => {
+  if (task.value?.item.kind === 'context') return '这题是一段日语原文。听完后，写下整段内容。'
+  return task.value?.item.kind === 'word'
+    ? '先听日语单词，再写下你听到的词。可以输入汉字或假名。'
+    : '先听一条日语表达，再写下听到的内容。可以输入汉字或假名。'
+})
 
 async function load(resume = false) {
   busy.value = true
   audioMessage.value = ''
   stopPlayback()
   plays.value = 0
+  savedDictation.value = ''
+  practiceOpen.value = practiceChecked.value = false
+  practiceAnswer.value = ''
   try {
-    if (resume) completed.value = await readStudyRound(mode.value, minutes.value)
-    plan.value = await getPlan(mode.value, minutes.value)
-    const draft = resume ? await readStudyDraft(db, mode.value) : undefined
-    const resumed = draft ? await resumeStudyCard(draft, mode.value) : undefined
+    if (resume) completed.value = await readStudyRound(mode, minutes.value)
+    plan.value = await getPlan(mode, minutes.value)
+    const draft = resume ? await readStudyDraft(db, mode) : undefined
+    const resumed = draft ? await resumeStudyCard(draft, mode) : undefined
     task.value = completed.value < plan.value.budget
-      ? resumed || await nextCard(mode.value, db, new Date(), plan.value.newLimit)
+      ? resumed || await nextCard(mode, db, new Date(), plan.value.newLimit)
       : undefined
     const saved = resumed && task.value?.card.id === resumed.card.id ? draft : undefined
     answer.value = saved?.answer || ''
@@ -66,10 +79,12 @@ async function load(resume = false) {
 }
 
 async function saveSettings() {
-  await db.table('settings').put({ id: 'study-preferences', value: { minutes: minutes.value, retention: retention.value, newItems: newItems.value, mode: mode.value } })
+  await db.table('settings').put({ id: 'study-preferences', value: { minutes: minutes.value, retention: retention.value, newItems: newItems.value } })
 }
 
-async function changeMode() {
+async function applySettings() {
+  if (busy.value) return
+  busy.value = true
   message.value = ''
   try { await saveSettings() } catch { message.value = '无法保存学习设置。' }
   await load(true)
@@ -78,7 +93,7 @@ async function changeMode() {
 async function persist() {
   if (!task.value) return
   try {
-    await saveStudyDraft({ cardId: task.value.card.id, cardUpdatedAt: task.value.card.updatedAt, answer: answer.value, revealed: revealed.value, hints: hints.value }, db, mode.value)
+    await saveStudyDraft({ cardId: task.value.card.id, cardUpdatedAt: task.value.card.updatedAt, answer: answer.value, revealed: revealed.value, hints: hints.value }, db, mode)
   } catch { message.value = '无法保存会话草稿，当前输入仍保留。' }
 }
 
@@ -89,7 +104,7 @@ function stopPlayback() {
   player.cancel()
 }
 
-function speak() {
+function speak(rate = speed.value) {
   stopPlayback()
   if (!task.value) return
   audioMessage.value = ''
@@ -98,7 +113,7 @@ function speak() {
   playing.value = true
   function play() {
     if (id !== playbackId) return
-    player.playOnce(text, speed.value, {
+    player.playOnce(text, rate, {
       onStart: () => { if (id === playbackId) plays.value++ },
       onEnd: () => {
         if (id !== playbackId) return
@@ -115,17 +130,27 @@ function speak() {
   play()
 }
 
-async function revealAnswer() {
+async function revealAnswer(skip = false) {
+  if (busy.value || revealed.value || (props.listening && (skip ? !plays.value : !answer.value.trim()))) return
   stopPlayback()
+  if (skip) answer.value = ''
   revealed.value = true
   await persist()
+  if (props.listening) await grade(dictationCorrect.value ? (hints.value ? Rating.Hard : Rating.Good) : Rating.Again)
+}
+
+function retryDictation() {
+  practiceOpen.value = true
+  practiceChecked.value = false
+  practiceAnswer.value = ''
+  speak()
 }
 
 async function restart() {
   if (busy.value) return
   busy.value = true
   try {
-    await resetStudyRound(mode.value, minutes.value)
+    await resetStudyRound(mode, minutes.value)
     message.value = ''
     await load(true)
   } catch { message.value = '无法开始新一轮。' }
@@ -133,19 +158,22 @@ async function restart() {
 }
 
 async function pause() {
-  await persist()
+  if (!savedDictation.value) await persist()
   await router.push('/')
 }
 
 async function grade(rating: Grade) {
-  if (!task.value || !revealed.value || busy.value) return
+  if (!task.value || !revealed.value || busy.value || savedDictation.value) return
   busy.value = true
   message.value = ''
   try {
     const result = await commitReview(task.value.card, { rating, response: answer.value, hints: hints.value, retention: retention.value / 100, minutes: minutes.value })
     completed.value = result.completed ?? completed.value + 1
-    message.value = '已保存复习。下次到期：' + new Date(result.due).toLocaleString()
-    await load()
+    if (props.listening) savedDictation.value = result.due
+    else {
+      message.value = '已保存复习。下次复习 ' + reviewDate(result.due)
+      await load()
+    }
   } catch (error) {
     message.value = error instanceof Error ? error.message : '保存复习失败。'
   } finally { busy.value = false }
@@ -168,7 +196,6 @@ onMounted(async () => {
     if (Number.isInteger(prefs?.minutes) && prefs.minutes >= 1 && prefs.minutes <= 90) minutes.value = prefs.minutes
     if (Number.isInteger(prefs?.retention) && prefs.retention >= 70 && prefs.retention <= 97) retention.value = prefs.retention
     if (Number.isInteger(prefs?.newItems) && prefs.newItems >= 0 && prefs.newItems <= 50) newItems.value = prefs.newItems
-    if (prefs?.mode === 'recall' || prefs?.mode === 'dictation') mode.value = prefs.mode
     await load(true)
   } catch { message.value = '读取学习设置失败。' }
 })
@@ -178,76 +205,144 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="page-heading"><h1>学习中心</h1><div class="page-actions"><RouterLink to="/practice">专项练习</RouterLink><RouterLink to="/dictation">听写中心</RouterLink><RouterLink to="/mistakes">查看错题</RouterLink></div></div>
-  <section class="panel">
-    <h2>今日学习计划</h2>
-    <div class="form-grid">
-      <label>训练模式<select aria-label="训练模式" v-model="mode" :disabled="busy" @change="changeMode"><option value="recall">主动回忆</option><option value="dictation">日语听写</option></select></label>
-      <label>可用时间（分钟）<input v-model.number="minutes" type="number" min="1" max="90" list="study-durations" :disabled="busy" @change="minutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 90 ? minutes : 30; changeMode()"></label>
-      <datalist id="study-durations"><option value="5"></option><option value="15"></option><option value="30"></option></datalist>
-      <label>每日新知识目标<input v-model.number="newItems" type="number" min="0" max="50" :disabled="busy"
-        @change="newItems = Number.isInteger(newItems) && newItems >= 0 && newItems <= 50 ? newItems : 8; changeMode()"></label>
-      <label>目标保持率 (%)<input v-model.number="retention" type="number" min="70" max="97" :disabled="busy" @change="retention = Number.isInteger(retention) && retention >= 70 && retention <= 97 ? retention : 90; changeMode()"></label>
+  <div class="study-shell">
+    <header class="page-heading study-heading">
+      <h1>{{ listening ? '单词听写' : '今日复习' }}</h1>
+      <div class="study-tabs" aria-label="学习方式">
+        <RouterLink to="/study">记忆复习</RouterLink>
+        <RouterLink to="/dictation">单词听写</RouterLink>
+      </div>
+    </header>
+
+    <p v-if="message" class="notice" role="status">{{ message }}</p>
+    <section v-if="task" class="panel study-card" :aria-busy="busy">
+      <header class="study-card-head">
+        <h2>{{ listening ? '听词写词' : '主动回忆' }}</h2>
+        <p class="muted">本轮已完成 {{ completed }} 词</p>
+      </header>
+
+      <template v-if="listening">
+        <p v-if="!revealed" class="study-instruction">{{ listeningPrompt }}</p>
+        <div class="study-audio">
+          <div class="page-actions">
+            <button type="button" class="play-word" :disabled="busy" @click="playing ? stopPlayback() : speak()">
+              <InterfaceIcon :name="playing ? 'close' : 'play'" />
+              {{ playing ? '停止播放' : '播放日语' }}
+            </button>
+            <button v-if="!player.usesOffline.value && !revealed" type="button" class="secondary" :disabled="busy" @click="speak(.7)">慢速播放</button>
+          </div>
+          <p v-if="plays" class="muted">本题已播放 {{ plays }} 次</p>
+          <p v-if="player.choiceWarning.value" class="notice" role="status">{{ player.choiceWarning.value }}</p>
+          <p v-if="player.offlineStatus.value" class="muted" role="status">{{ player.offlineStatus.value }}</p>
+          <p v-if="audioMessage" class="notice" role="alert">{{ audioMessage }}</p>
+          <details class="study-options">
+            <summary>语音设置与帮助</summary>
+            <div class="form-grid">
+              <label>日语语音<select :value="player.choice.value" @change="stopPlayback(); player.choose(($event.target as HTMLSelectElement).value)">
+                <option v-for="option in player.options.value" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </select></label>
+              <label v-if="!player.usesOffline.value">语速（倍）<input v-model.number="speed" type="range" min="0.5" max="1.5" step="0.05">{{ speed }}</label>
+            </div>
+            <label v-if="!revealed" class="check"><input v-model="loop" type="checkbox"> 循环播放</label>
+            <VoiceDiagnostics />
+          </details>
+        </div>
+        <form v-if="!revealed" class="study-answer" @submit.prevent="answer.trim() && revealAnswer()">
+          <label for="study-answer">输入听到的日文</label>
+          <textarea id="study-answer" v-model="answer" lang="ja" rows="2" spellcheck="false" :disabled="busy" @input="persist"></textarea>
+          <div class="page-actions">
+            <button type="submit" :disabled="busy || !answer.trim()">核对答案</button>
+            <button v-if="plays" class="secondary" type="button" :disabled="busy" @click="revealAnswer(true)">没听出来</button>
+            <button v-if="hints < hintOptions.length" class="secondary" type="button" :disabled="busy" @click="hints++; persist()">显示{{ hints ? '下一条' : '' }}提示</button>
+          </div>
+          <ul v-if="hints" aria-label="已显示提示" aria-live="polite">
+            <li v-for="hint in hintOptions.slice(0, hints)" :key="hint">{{ hint }}</li>
+          </ul>
+        </form>
+      </template>
+      <template v-else-if="!revealed">
+        <p class="study-instruction">{{ gloss ? '看到释义，先在心里想出日语。' : '看到日语，先回想它的读音和意思。' }}</p>
+        <p class="study-prompt" :lang="gloss ? undefined : 'ja'">{{ gloss || task.item.expression }}</p>
+        <button type="button" :disabled="busy" @click="revealAnswer()">显示答案</button>
+      </template>
+
+      <template v-if="revealed">
+        <div class="study-result">
+          <p v-if="listening" role="status">{{ dictationCorrect ? '听写正确。' : '这词还需要练习。' }}</p>
+          <p class="study-word"><RubyText :text="task.item.expression" :parts="rubyFor(task.item, task.item.expression)" :stage="task.item.stage" /></p>
+          <p v-if="task.item.kana && task.item.kana !== task.item.expression" lang="ja">{{ task.item.kana }}</p>
+          <p>{{ gloss || task.item.restrictions.join(' · ') || '释义待补充' }}</p>
+          <ul v-if="differences" class="dictation-differences" aria-label="逐字差异">
+            <li v-for="(diff, index) in differences.filter(part => part.kind !== 'same')" :key="index">
+              <template v-if="diff.kind !== 'same'">
+                {{ diffLabels[diff.kind] }} <span v-if="diff.actual" lang="ja">{{ diff.actual }}</span><span v-if="diff.actual && diff.expected"> → </span><span v-if="diff.expected" lang="ja">{{ diff.expected }}</span>
+              </template>
+            </li>
+          </ul>
+        </div>
+
+        <template v-if="listening">
+          <p v-if="savedDictation" class="muted">已保存{{ dictationCorrect ? '' : '错题' }}。下次听写 {{ reviewDate(savedDictation) }}</p>
+          <div class="page-actions">
+            <button v-if="savedDictation" type="button" @click="load()">下一词</button>
+            <button v-else type="button" :disabled="busy" @click="grade(dictationCorrect ? (hints ? Rating.Hard : Rating.Good) : Rating.Again)">保存听写结果</button>
+            <button v-if="savedDictation && !dictationCorrect && !practiceOpen" class="secondary" type="button" @click="retryDictation">再听一次，重写这个词</button>
+          </div>
+          <form v-if="practiceOpen" class="study-answer practice-retry" @submit.prevent="practiceChecked = true">
+            <label for="practice-answer">重写一遍</label>
+            <input id="practice-answer" v-model="practiceAnswer" lang="ja" spellcheck="false" @input="practiceChecked = false">
+            <button class="secondary" type="submit" :disabled="!practiceAnswer.trim()">检查重写</button>
+            <p v-if="practiceChecked" role="status">{{ practiceCorrect ? '这次写对了。' : '可以再听一遍，再试试。' }} 首次作答仍用于复习安排。</p>
+          </form>
+        </template>
+
+        <template v-else>
+          <p class="muted">在看到答案前，你想起来了吗？</p>
+          <div class="page-actions">
+            <button type="button" class="secondary" :disabled="busy" @click="grade(Rating.Again)">没想起来</button>
+            <button type="button" :disabled="busy" @click="grade(Rating.Good)">想起来了</button>
+          </div>
+          <details class="study-options">
+            <summary>更多反馈</summary>
+            <div class="page-actions">
+              <button type="button" class="secondary" :disabled="busy" @click="grade(Rating.Hard)">很困难</button>
+              <button type="button" class="secondary" :disabled="busy" @click="grade(Rating.Easy)">很熟练</button>
+            </div>
+          </details>
+        </template>
+      </template>
+    </section>
+
+    <p v-else-if="busy" role="status">正在读取学习队列…</p>
+    <section v-else class="panel study-card">
+      <h2>{{ plan && completed >= plan.budget ? '本轮练完了' : '当前没有待练的词' }}</h2>
+      <p v-if="plan && completed >= plan.budget">本轮完成 {{ completed }} 词，可以休息一下。</p>
+      <p v-else-if="plan?.due">刚练过的词会和其他练习错开。今日新词达到上限时，可以改天继续。</p>
+      <p v-else>新收录的词会进入学习队列。到期或需要重学的词会再次出现。</p>
+      <div class="page-actions">
+        <RouterLink class="action-link" to="/">返回首页</RouterLink>
+        <button v-if="plan && completed >= plan.budget" class="secondary" type="button" @click="restart">继续下一轮</button>
+        <RouterLink v-else to="/library">查看知识库</RouterLink>
+      </div>
+    </section>
+
+    <div class="study-footer">
+      <button v-if="task" type="button" class="secondary" :disabled="busy" @click="pause">暂停并返回</button>
+      <RouterLink v-if="listening" to="/mistakes">查看错题</RouterLink>
+      <RouterLink v-if="listening" to="/dictation/modes">进阶听写</RouterLink>
     </div>
-    <p v-if="plan" class="muted">此模式到期 {{ plan.due }} 张 · 今日已复习 {{ plan.today }} 次 · 本次完成 {{ completed }} / {{ plan.budget }} 张 · 每日新知识上限 {{ plan.newLimit }} 条</p>
-    <p v-if="plan && plan.accuracy !== null" class="muted">近期客观题正确率 {{ Math.round(plan.accuracy * 100) }}%</p>
-  </section>
-  <p v-if="message" class="notice" role="status">{{ message }}</p>
-  <button v-if="plan" type="button" class="secondary workflow" :disabled="busy" @click="pause">暂停并返回</button>
-  <section v-if="task" class="panel workflow">
-    <template v-if="mode === 'dictation'">
-      <h2>听写</h2>
-      <div class="form-grid">
-        <label>日语语音<select :value="player.choice.value" @change="player.choose(($event.target as HTMLSelectElement).value)"><option v-for="option in player.options.value" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
-        <label v-if="!player.usesOffline.value">语速（倍）<input v-model.number="speed" type="range" min="0.5" max="1.5" step="0.05">{{ speed }}</label>
-      </div>
-      <label v-if="!revealed" class="check"><input v-model="loop" type="checkbox"> 循环播放</label>
-      <button class="secondary" type="button" @click="playing ? stopPlayback() : speak()">{{ playing ? '停止播放' : '播放日语' }}</button>
-      <p class="muted">本题已播放 {{ plays }} 次</p>
-      <p v-if="player.choiceWarning.value" class="notice" role="status">{{ player.choiceWarning.value }}</p>
-      <p v-if="player.offlineStatus.value" class="muted" role="status">{{ player.offlineStatus.value }}</p>
-      <p v-if="audioMessage" role="status">{{ audioMessage }}</p>
-      <VoiceDiagnostics />
-    </template>
-    <template v-else>
-      <h2>主动回忆</h2>
-      <p v-if="gloss">{{ gloss }}</p>
-      <p v-else lang="ja">{{ task.item.expression }}</p>
-    </template>
-    <label for="study-answer">{{ mode === 'dictation' ? '输入听到的日文' : '尝试回忆答案（可选）' }}</label>
-    <textarea id="study-answer" v-model="answer" rows="2" :disabled="revealed || busy" @input="persist"></textarea>
-    <template v-if="!revealed">
-      <div v-if="mode === 'dictation' || gloss">
-        <button v-if="hints < hintOptions.length" class="secondary" type="button" :disabled="busy" @click="hints++; persist()">显示{{ hints ? '下一条' : '' }}提示</button>
-        <ul v-if="hints" aria-label="已显示提示" aria-live="polite">
-          <li v-for="hint in hintOptions.slice(0, hints)" :key="hint">{{ hint }}</li>
-        </ul>
-      </div>
-      <button type="button" :disabled="busy || (mode === 'dictation' && !answer.trim())" @click="revealAnswer">核对答案</button>
-    </template>
-    <template v-else>
-      <p v-if="mode === 'dictation'" role="status">{{ dictationCorrect ? '听写正确。' : '有差异。本次按忘记处理，并记录错题。' }}</p>
-      <ul v-if="differences" class="dictation-differences" aria-label="逐字差异">
-        <li v-for="(diff, index) in differences.filter(part => part.kind !== 'same')" :key="index">
-          <template v-if="diff.kind !== 'same'">
-            {{ diffLabels[diff.kind] }} <span v-if="diff.actual" lang="ja">{{ diff.actual }}</span><span v-if="diff.actual && diff.expected"> → </span><span v-if="diff.expected" lang="ja">{{ diff.expected }}</span>
-          </template>
-        </li>
-      </ul>
-      <p><strong><RubyText :text="task.item.expression" :parts="rubyFor(task.item, task.item.expression)" :stage="task.item.stage" /></strong></p>
-      <p>{{ gloss || task.item.restrictions.join(' · ') || '释义待补充，可按自己的上下文回忆用法。' }}</p>
-      <div v-if="mode === 'dictation' && !dictationCorrect">
-        <button type="button" :disabled="busy" @click="grade(Rating.Again)">记录错题</button>
-      </div>
-      <div v-else>
-        <button v-for="[rating, label] in gradeOptions" :key="rating" type="button" class="secondary" :disabled="busy" @click="grade(rating)">{{ label }}</button>
-      </div>
-    </template>
-  </section>
-  <section v-else-if="!busy" class="panel workflow">
-    <p>{{ plan && completed >= plan.budget ? '已完成本次学习计划。' : '当前没有可学习的卡片。到期时间、每日新知识上限和关联卡片间隔会影响队列。' }}</p>
-    <button v-if="plan && completed >= plan.budget" class="secondary" type="button" @click="restart">开始下一轮</button>
-    <button v-else class="secondary" type="button" @click="enroll">为已有知识生成缺少的卡片</button>
-    <RouterLink to="/library">查看知识库</RouterLink>
-  </section>
+    <details class="panel study-options">
+      <summary>学习设置</summary>
+      <form @submit.prevent="applySettings">
+        <div class="form-grid">
+          <label>可用时间（分钟）<input v-model.number="minutes" type="number" min="1" max="90" required :disabled="busy"></label>
+          <label>每日新词上限<input v-model.number="newItems" type="number" min="0" max="50" required :disabled="busy"></label>
+          <label>目标保持率 (%)<input v-model.number="retention" type="number" min="70" max="97" required :disabled="busy"></label>
+        </div>
+        <button type="submit" class="secondary" :disabled="busy">保存设置</button>
+      </form>
+      <p v-if="plan" class="muted">到期 {{ plan.reviewDue }} · 新词 {{ plan.fresh }} · 本轮 {{ completed }} / {{ plan.budget }}</p>
+      <button v-if="!task" class="secondary" type="button" :disabled="busy" @click="enroll">补生成学习卡</button>
+    </details>
+  </div>
 </template>

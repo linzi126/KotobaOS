@@ -224,7 +224,17 @@ async function save() {
           <button type="submit" :disabled="busy || !rows.some(row => row.selected)">确认所选候选入库</button>
         </section>
         <section v-for="(row, index) in rows" :key="index" class="panel candidate">
-          <label class="check"><input v-model="row.selected" type="checkbox"> 收录候选 {{ index + 1 }}</label>
+          <label class="check">
+            <input v-model="row.selected" type="checkbox">
+            <span v-if="quick" lang="ja">{{ row.candidate.expression }}</span>
+            <template v-else>收录候选 {{ index + 1 }}</template>
+          </label>
+          <p v-if="quick" class="muted">
+            <span v-if="row.candidate.kana" lang="ja">{{ row.candidate.kana }} · </span>
+            {{ row.candidate.meanings[0]?.zh || row.candidate.meanings[0]?.ja || row.candidate.meanings[0]?.en || '释义待补充' }}
+          </p>
+          <component :is="quick ? 'details' : 'div'" :open="quick && row.dictionary.length > 1 ? true : undefined">
+            <summary v-if="quick">核对或修改</summary>
           <label :for="'expression-' + index">日语表达</label>
           <input :id="'expression-' + index" v-model="row.candidate.expression" lang="ja" @change="lookup(row)">
           <p v-if="row.surface && row.surface !== row.candidate.expression" class="muted">原文形式：<span lang="ja">{{ row.surface }}</span></p>
@@ -265,6 +275,7 @@ async function save() {
           </fieldset>
           <p v-if="row.candidate.tags.some(tag => !availableTags.some(available => available.label === tag))" class="muted">未匹配到标准标签的建议不会入库。</p>
           <ul v-if="row.candidate.examples.length"><li v-for="(example, n) in row.candidate.examples" :key="n"><span lang="ja">{{ example.ja }}</span> {{ example.zh }}</li></ul>
+          </component>
           <label v-if="row.matches.length">发现同形或同音词条，请核对词义
             <select v-model="row.mergeId">
               <option value="">另存为独立知识点</option>

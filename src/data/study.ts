@@ -97,7 +97,7 @@ export async function getPlan(mode: StudyMode, minutes: number, database = db, n
   const accuracy = attempts.length >= 5 ? attempts.filter(row => row.correct).length / attempts.length : null
   const accuracyLimit = accuracy !== null && accuracy < .7 ? Math.floor(personalLimit / 2) : personalLimit
   const newLimit = Math.min(accuracyLimit, backlog >= 20 ? 0 : backlog >= 10 ? 3 : personalLimit)
-  return { due, today, budget: Math.max(1, Math.floor(minutes * (mode === 'dictation' ? 1 : 2))), newLimit, accuracy }
+  return { due, reviewDue: backlog, fresh: Math.max(0, due - backlog), today, budget: Math.max(1, Math.floor(minutes * (mode === 'dictation' ? 1 : 2))), newLimit, accuracy }
 }
 
 export async function nextCard(mode: StudyMode, database = db, now = new Date(), newLimit = 8) {

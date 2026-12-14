@@ -32,6 +32,7 @@ async function openDictation(page: Page) {
   await page.setViewportSize({ width: 412, height: 915 })
   await page.goto('/')
   await page.getByLabel('日语原文').fill('運用')
+  await page.getByText('稍后整理或补充来源', { exact: true }).click()
   await page.getByRole('button', { name: '保存到收件箱' }).click()
   await expect(page.getByRole('status')).toHaveText('已保存到收件箱。')
   await page.getByRole('link', { name: '收件箱', exact: true }).click()
@@ -39,8 +40,8 @@ async function openDictation(page: Page) {
   await page.getByLabel('假名', { exact: true }).first().fill('うんよう')
   await page.getByRole('button', { name: '确认所选候选入库' }).click()
   await expect(page.getByRole('heading', { name: '知识库', exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '学习', exact: true }).click()
-  await page.getByRole('combobox', { name: '训练模式' }).selectOption('dictation')
+  await page.goto('/#/dictation')
+  await page.getByText('语音设置与帮助', { exact: true }).click()
 }
 
 test('没有日语语音时默认用内置离线引擎合成并播放日语', async ({ page }) => {
@@ -74,7 +75,7 @@ test('没有日语语音时默认用内置离线引擎合成并播放日语', as
   await expect.poll(() => page.evaluate(async () => (await (await caches.open('kotoba-tts-engine')).keys()).length), { timeout: 60_000 }).toBe(5)
   await page.context().setOffline(true)
   await page.reload()
-  await page.getByRole('combobox', { name: '训练模式' }).selectOption('dictation')
+  await page.getByText('语音设置与帮助', { exact: true }).click()
   // 已缓存：不再提示下载，诊断显示 5/5 个文件在本机。
   await expect(page.getByText(/正在下载离线日语引擎/)).toHaveCount(0)
   await page.getByText('语音诊断').click()
@@ -93,6 +94,7 @@ test('可改用系统默认朗读，选择会被记住', async ({ page }) => {
   await expect(page.getByText('本题已播放 1 次')).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { __spokenLangs: string[] }).__spokenLangs)).toEqual(['ja-JP:system'])
   await page.reload()
+  await page.getByText('语音设置与帮助', { exact: true }).click()
   await expect(page.getByRole('combobox', { name: '日语语音' })).toHaveValue('system')
 })
 
@@ -120,4 +122,26 @@ test('音频播放器被阻止时退回 Web Audio，诊断里的测试按钮可�
   expect(started[0]).toBeGreaterThan(1)
   await page.getByRole('button', { name: '播放日语' }).click()
   await expect(page.getByText('本题已播放 1 次')).toBeVisible({ timeout: 60_000 })
+})
+
+test('系统朗读失败时给出重试办法，不记成已经播放或忘记', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class {} })
+    const speech = new EventTarget()
+    Object.assign(speech, {
+      getVoices: () => [{ voiceURI: 'test-ja', name: '测试日语', lang: 'ja-JP', localService: true }],
+      cancel: () => undefined,
+      speak: (utterance: SpeechSynthesisUtterance) =>
+        utterance.onerror?.call(utterance, new Event('error') as SpeechSynthesisErrorEvent),
+    })
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: speech })
+  })
+  await openDictation(page)
+  await page.getByRole('button', { name: '播放日语' }).click()
+  await expect(page.getByRole('alert')).toContainText('日语朗读失败')
+  await expect(page.getByText(/本题已播放/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '没听出来' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '核对答案' })).toBeDisabled()
+  await page.getByRole('link', { name: '记忆复习', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '主动回忆' })).toBeVisible()
 })

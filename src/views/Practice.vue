@@ -11,7 +11,7 @@ import { assessRetell, listeningModes, makePractice, practiceExamples, practiceM
 import type { KnowledgeItem, RetellAssessment } from '../data/model'
 
 const route = useRoute()
-const listeningOnly = computed(() => route.path === '/dictation')
+const listeningOnly = computed(() => route.path === '/dictation/modes')
 const tag = computed(() => typeof route.query.tag === 'string' ? route.query.tag : '')
 const extraTags = computed(() => {
   const incoming = route.query.extraTag
@@ -121,10 +121,10 @@ watch([listeningOnly, mode, tag, extraTags], () => load(true), { immediate: true
 
 <template>
   <div class="page-heading">
-    <h1>{{ listeningOnly ? '听写中心' : '专项练习' }}</h1>
+    <h1>{{ listeningOnly ? '进阶听写' : '专项练习' }}</h1>
     <div class="page-actions">
       <RouterLink v-if="listeningOnly" :to="{ path: '/practice', query: route.query }">全部专项练习</RouterLink>
-      <RouterLink v-else :to="{ path: '/dictation', query: route.query }">听写中心</RouterLink>
+      <RouterLink v-else :to="{ path: '/dictation/modes', query: route.query }">进阶听写</RouterLink>
     </div>
   </div>
   <section class="panel">

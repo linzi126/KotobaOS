@@ -4,7 +4,7 @@ import { knowledgeSearchFields, relatedSearchFields, searchGrams } from '../../s
 test('50,000 条知识的分页、筛选、到期队列及备份往返', async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000)
   await page.goto('/')
-  await expect(page.getByText('待整理', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的日语词库' })).toBeVisible()
   const grams = Array.from({ length: 50_000 }, (_, index) => searchGrams({
     expression: '試験語' + index, zh: index === 1 ? '唯一命中词' : '测试词',
   }, knowledgeSearchFields))
@@ -54,6 +54,7 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
   }, { grams, encounter: { ...encounter, searchGrams: searchGrams(encounter, relatedSearchFields.encounters) } })
   await page.getByRole('link', { name: '知识库', exact: true }).click()
   await expect(page.locator('article')).toHaveCount(30, { timeout: 10_000 })
+  await page.getByText('筛选与管理', { exact: true }).click()
   await page.getByLabel('排序', { exact: true }).selectOption('encounters')
   await expect(page.locator('article h2').first()).toHaveText('試験語2')
   await page.getByLabel('排序', { exact: true }).selectOption('stage')
@@ -72,9 +73,10 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
   const queueStart = Date.now()
   await page.getByRole('link', { name: '学习', exact: true }).click()
   await expect(page.getByRole('heading', { name: '主动回忆' })).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByText(/此模式到期 50000 张/)).toBeVisible()
+  await page.getByText('学习设置', { exact: true }).click()
+  await expect(page.getByText(/新词 50000/)).toBeVisible()
   const queueMs = Date.now() - queueStart
-  await page.getByRole('link', { name: '备份', exact: true }).click()
+  await page.goto('/#/backup')
   const exportStart = Date.now()
   const downloadEvent = page.waitForEvent('download')
   await page.getByRole('button', { name: '下载 JSON 备份' }).click()
@@ -102,7 +104,8 @@ test('50,000 条知识的分页、筛选、到期队列及备份往返', async (
     await other.getByLabel('搜索知识').fill('共有サーバーの点検記録')
     await expect(other.locator('article h2')).toHaveText('試験語1')
     await other.getByRole('link', { name: '学习', exact: true }).click()
-    await expect(other.getByText(/此模式到期 50000 张/)).toBeVisible()
+    await other.getByText('学习设置', { exact: true }).click()
+    await expect(other.getByText(/新词 50000/)).toBeVisible()
     console.log(JSON.stringify({ seedMs, searchMs, filterMs, queueMs, exportMs, previewMs, restoreMs }))
   } finally { await restored.close() }
 })

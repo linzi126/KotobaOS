@@ -5,6 +5,12 @@ import { tables, type KnowledgeItem } from './model'
 export type StudyMode = 'recall' | 'dictation'
 export type StudyCard = z.infer<typeof tables.cards>
 
+const reviewTime = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+export function reviewDate(value: string) {
+  return reviewTime.format(new Date(value))
+}
+
 export function serializeCard(card: Card): StudyCard['state'] {
   const { due, last_review, ...values } = card
   return { ...values, due: due.toISOString(), last_review: last_review?.toISOString() ?? null }

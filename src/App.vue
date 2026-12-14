@@ -10,6 +10,9 @@
         <RouterLink v-for="item in navigation" :key="item.to" :to="item.to">
           <InterfaceIcon :name="item.icon" /><span>{{ item.label }}</span>
         </RouterLink>
+        <button type="button" class="desktop-more" aria-haspopup="dialog" aria-controls="mobile-more" :aria-expanded="moreOpen" @click="openMore">
+          <InterfaceIcon name="more" /><span>更多</span>
+        </button>
       </nav>
       <RouterLink class="version-link" to="/updates"><InterfaceIcon name="update" /><span>版本更新</span></RouterLink>
       <button class="theme-switch" type="button" @click="cycleTheme">
@@ -47,7 +50,10 @@
         </div>
       </div>
     </dialog>
-    <main id="main-content" class="frame" tabindex="-1"><PwaUpdate /><UpdateNotice /><RouterView /></main>
+    <main id="main-content" class="frame" tabindex="-1">
+      <PwaUpdate /><UpdateNotice />
+      <RouterView :key="route.path === '/study' || route.path === '/dictation' ? route.path : undefined" />
+    </main>
   </div>
 </template>
 
@@ -61,25 +67,24 @@ import UpdateNotice from './components/UpdateNotice.vue'
 const logo = import.meta.env.BASE_URL + 'icon-192.png'
 const navigation = [
   { to: '/', label: '首页', icon: 'home' },
-  { to: '/inbox', label: '收件箱', icon: 'inbox' },
   { to: '/library', label: '知识库', icon: 'books' },
-  { to: '/scenes', label: '场景', icon: 'compass' },
   { to: '/study', label: '学习', icon: 'study' },
-  { to: '/analytics', label: '统计', icon: 'chart' },
-  { to: '/backup', label: '备份', icon: 'backup' },
 ] as const
 
 const route = useRoute()
-const mobileTabs = [navigation[0], navigation[1], navigation[2], navigation[4]]
-const moreLinks = [navigation[3], navigation[5], navigation[6],
+const mobileTabs = navigation
+const moreLinks = [
+  { to: '/inbox', label: '收件箱', icon: 'inbox' },
+  { to: '/scenes', label: '场景', icon: 'compass' },
+  { to: '/analytics', label: '统计', icon: 'chart' },
+  { to: '/backup', label: '备份', icon: 'backup' },
   { to: '/practice', label: '专项练习', icon: 'study' },
   { to: '/mistakes', label: '错题', icon: 'retry' },
   { to: '/updates', label: '版本更新', icon: 'update' },
 ] as const
 const currentTab = computed(() => {
   const path = route.path
-  if (path.startsWith('/inbox/')) return '/inbox'
-  if (path === '/practice' || path === '/dictation' || path === '/mistakes' || path.startsWith('/exercise/')) return '/study'
+  if (path === '/practice' || path.startsWith('/dictation') || path === '/mistakes' || path.startsWith('/exercise/')) return '/study'
   return mobileTabs.some(tab => tab.to === path) ? path : 'more'
 })
 const morePanel = ref<HTMLDialogElement>()
