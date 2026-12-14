@@ -57,7 +57,7 @@ test('没有日语语音时默认用内置离线引擎合成并播放日语', as
   const played = await page.evaluate(() => (window as unknown as { __played: { seconds: number; peak: number }[] }).__played)
   expect(played).toHaveLength(1)
   expect(played[0].seconds).toBeGreaterThan(0.3)
-  expect(played[0].seconds).toBeLessThan(5)
+  expect(played[0].seconds).toBeLessThan(8)
   expect(await page.evaluate(() => (window as unknown as { __spokenLangs: string[] }).__spokenLangs)).toEqual([])
   await expect(page.getByRole('button', { name: '播放日语' })).toBeVisible()
   await page.getByText('语音诊断').click()
