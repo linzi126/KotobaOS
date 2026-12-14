@@ -2,7 +2,7 @@
   <a class="skip" href="#main" @click.prevent="focusMain">跳到主要内容</a>
   <div class="shell">
     <header class="topbar">
-      <RouterLink class="brand" to="/"><img :src="logo" width="30" height="30" alt=""><span>Kotoba<small>场景日语</small></span></RouterLink>
+      <RouterLink class="brand" to="/"><img :src="logo" width="30" height="30" alt=""><span>益語<small>场景日语</small></span></RouterLink>
       <RouterLink class="add-button" to="/add" aria-label="收录新表达">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span class="add-label">收录</span>
       </RouterLink>
@@ -31,7 +31,7 @@ import { isDue } from './data/srs'
 import { entries, loadError, now } from './store'
 import { theme } from './theme'
 
-const logo = import.meta.env.BASE_URL + 'icon-192.png'
+const logo = import.meta.env.BASE_URL + 'yigo-icon-192.png'
 const route = useRoute()
 const main = ref<HTMLElement>()
 const tabs = [

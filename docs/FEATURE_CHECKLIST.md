@@ -74,6 +74,7 @@
 
 ## 应用与离线
 
+- [x] 网页与安装名称显示「益語」。浏览器预缓存标准图标、Android 遮罩版和 Apple 主屏幕图标，断网刷新后仍能读取。证据：`pwa-upgrade.spec.ts`。
 - [x] PWA 更新等待确认，刷新后离线保留词库；只有旧版页面打开时，新版直接接管。证据：`pwa-upgrade.spec.ts`、`pwa-legacy.spec.ts`。
 - [x] 升级后显示本次更新内容。证据：`app-update.spec.ts`、`app-update.test.ts`。
 - [x] 手机宽度：底部导航和收录按钮正常，页面不横向溢出。证据：`core.spec.ts`「手机宽度…」。

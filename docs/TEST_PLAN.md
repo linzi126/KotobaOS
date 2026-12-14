@@ -39,3 +39,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 - Playwright：18 项全部通过（Chromium，桌面和 360px 手机视口）。
 
 尚未验收：真机朗读（Google 在 GitHub Pages 上、安卓和 iOS 系统语音）、真机安装和离线、mojidict.com 链接。
+
+## 益語图标更新
+
+53 项 Vitest、生产构建和 19 项 Chromium Playwright 通过。390px 视口确认网页和安装名称显示「益語」。断网刷新后，仍能从 Service Worker 预缓存读取并解码 192px、512px、512px 遮罩版和 180px Apple 图标。另看过 48px 标准缩略图和圆形裁切预览。已经安装的主屏幕图标何时刷新由手机系统管理，仍待真机验证。

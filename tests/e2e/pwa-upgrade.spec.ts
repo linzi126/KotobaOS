@@ -11,6 +11,35 @@ const types: Record<string, string> = {
   '.webmanifest': 'application/manifest+json', '.png': 'image/png',
 }
 
+test('益語的安装名称和图标可离线读取', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page).toHaveTitle('益語')
+  await expect(page.getByRole('link', { name: /益語/ })).toBeVisible()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+  await context.setOffline(true)
+  await page.reload()
+  const assets = await page.evaluate(async () => {
+    const manifestUrl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href
+    const shortcut = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')!
+    const manifest: { short_name: string; start_url: string; icons: { src: string; purpose?: string }[] } =
+      await (await fetch(manifestUrl)).json()
+    const sizes = await Promise.all([...manifest.icons.map(icon => new URL(icon.src, manifestUrl).href), shortcut.href]
+      .map(async url => {
+        const bitmap = await createImageBitmap(await (await fetch(url)).blob())
+        const size = [bitmap.width, bitmap.height]
+        bitmap.close()
+        return size
+      }))
+    return { name: manifest.short_name, start: manifest.start_url, purposes: manifest.icons.map(icon => icon.purpose || 'any'), sizes }
+  })
+  expect(assets).toEqual({
+    name: '益語', start: './', purposes: ['any', 'any', 'maskable'],
+    sizes: [[192, 192], [512, 512], [512, 512], [180, 180]],
+  })
+})
+
 test('PWA 更新等待确认，刷新后离线保留词库', async ({ browser }) => {
   test.setTimeout(90_000)
   const root = resolve('dist')
