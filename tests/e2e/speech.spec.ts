@@ -19,13 +19,11 @@ async function emptyVoices(page: Page) {
       },
     })
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: speech })
-    const start = AudioBufferSourceNode.prototype.start
-    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args: Parameters<AudioBufferSourceNode['start']>) {
-      const data = this.buffer?.getChannelData(0) ?? new Float32Array()
-      let peak = 0
-      for (const value of data) peak = Math.max(peak, Math.abs(value))
-      played.push({ seconds: this.buffer?.duration ?? 0, peak })
-      return start.apply(this, args)
+    // 记录实际开始播放的音频（忽略点击时用于解锁的 0.1 秒静音片段）。
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      this.addEventListener('playing', () => { if (this.duration > 0.2) played.push({ seconds: this.duration, peak: -1 }) }, { once: true })
+      return play.call(this)
     }
   })
 }
@@ -60,9 +58,13 @@ test('没有日语语音时默认用内置离线引擎合成并播放日语', as
   expect(played).toHaveLength(1)
   expect(played[0].seconds).toBeGreaterThan(0.3)
   expect(played[0].seconds).toBeLessThan(5)
-  expect(played[0].peak).toBeGreaterThan(0.05)
   expect(await page.evaluate(() => (window as unknown as { __spokenLangs: string[] }).__spokenLangs)).toEqual([])
   await expect(page.getByRole('button', { name: '播放日语' })).toBeVisible()
+  await page.getByText('语音诊断').click()
+  await expect(page.getByText('播放方式：音频播放器')).toBeVisible()
+  const levels = (await page.getByText(/音量峰值/).textContent())?.match(/峰值 ([\d.]+)，放大后 ([\d.]+)/)
+  expect(Number(levels?.[1])).toBeGreaterThan(0.05)
+  expect(Number(levels?.[2])).toBeGreaterThan(0.6)
   // 再播放一次直接使用已合成的音频。
   await page.getByRole('button', { name: '播放日语' }).click()
   await expect(page.getByText('本题已播放 2 次')).toBeVisible()
@@ -86,4 +88,30 @@ test('可改用系统默认朗读，选择会被记住', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __spokenLangs: string[] }).__spokenLangs)).toEqual(['ja-JP:system'])
   await page.reload()
   await expect(page.getByRole('combobox', { name: '日语语音' })).toHaveValue('system')
+})
+
+test('音频播放器被阻止时退回 Web Audio，诊断里的测试按钮可单独试播', async ({ page }) => {
+  test.setTimeout(180_000)
+  await emptyVoices(page)
+  await page.addInitScript(() => {
+    const started: number[] = []
+    Object.defineProperty(window, '__webAudio', { value: started })
+    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('blocked', 'NotAllowedError'))
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args: Parameters<AudioBufferSourceNode['start']>) {
+      started.push(this.buffer?.duration ?? 0)
+      return start.apply(this, args)
+    }
+  })
+  await openDictation(page)
+  await page.getByText('语音诊断').click()
+  await page.getByRole('button', { name: '测试离线发音' }).click()
+  await expect(page.getByText(/^已播放。/)).toBeVisible({ timeout: 150_000 })
+  await expect(page.getByText('播放方式：Web Audio')).toBeVisible()
+  await expect(page.getByText(/音频播放器被浏览器阻止：NotAllowedError/)).toBeVisible()
+  const started = await page.evaluate(() => (window as unknown as { __webAudio: number[] }).__webAudio)
+  expect(started).toHaveLength(1)
+  expect(started[0]).toBeGreaterThan(1)
+  await page.getByRole('button', { name: '播放日语' }).click()
+  await expect(page.getByText('本题已播放 1 次')).toBeVisible({ timeout: 60_000 })
 })

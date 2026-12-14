@@ -20,7 +20,7 @@ let worker: Worker | undefined
 let ready: Promise<void> | undefined
 let nextId = 1
 const pending = new Map<number, Pending>()
-const clips = new Map<string, { samples: Float32Array; sampleRate: number }>()
+const clips = new Map<string, { samples: Float32Array; sampleRate: number; rawPeak: number }>()
 
 function connect() {
   if (worker) return worker
@@ -84,24 +84,86 @@ async function synthesize(text: string, rate: number) {
   await prepareOffline()
   const reply = await request({ type: 'speak', text, lengthScale: lengthScaleFor(rate) })
   if (reply.type !== 'audio') throw new Error('离线引擎没有返回音频')
-  const clip = { samples: reply.samples, sampleRate: reply.sampleRate }
+  const rawPeak = peakOf(reply.samples)
+  const clip = { samples: normalize(reply.samples, rawPeak), sampleRate: reply.sampleRate, rawPeak }
   clips.set(key, clip)
   if (clips.size > 30) clips.delete(clips.keys().next().value as string)
   return clip
 }
 
+// —— 播放 ——
+// 安卓浏览器对“异步合成后再用 Web Audio 播放”限制较多，可能无声且不报错。
+// 因此优先用 <audio> 播放 WAV（在点击时先用静音片段解锁），失败时再退回 Web Audio。
+export type OfflineDiagnostics = {
+  step: string; error: string; method: '' | 'audio' | 'webaudio'
+  seconds: number; peak: number; playPeak: number; synthMs: number; contextState: string
+}
+export const offlineDiagnostics = ref<OfflineDiagnostics>({ step: '', error: '', method: '', seconds: 0, peak: 0, playPeak: 0, synthMs: 0, contextState: '' })
+function note(patch: Partial<OfflineDiagnostics>) {
+  offlineDiagnostics.value = { ...offlineDiagnostics.value, ...patch }
+}
+
+// 16 位单声道 PCM WAV。
+export function encodeWav(samples: Float32Array, sampleRate: number) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2)
+  const view = new DataView(buffer)
+  const ascii = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)) }
+  ascii(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); ascii(8, 'WAVE')
+  ascii(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  ascii(36, 'data'); view.setUint32(40, samples.length * 2, true)
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.max(-1, Math.min(1, samples[i]))
+    view.setInt16(44 + i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true)
+  }
+  return new Blob([buffer], { type: 'audio/wav' })
+}
+
+// 模型输出偏轻（峰值约 0.2），手机外放几乎听不到：放大到峰值约 0.9，最多放大 8 倍。
+export function normalize(samples: Float32Array, peak = peakOf(samples)) {
+  if (peak < 0.01) return samples
+  const gain = Math.min(8, 0.9 / peak)
+  if (gain <= 1) return samples
+  return samples.map(value => value * gain)
+}
+
+export function peakOf(samples: Float32Array) {
+  let peak = 0
+  for (const value of samples) peak = Math.max(peak, Math.abs(value))
+  return Math.round(peak * 1000) / 1000
+}
+
+let silentWav = ''
+let element: HTMLAudioElement | undefined
 let context: AudioContext | undefined
 let source: AudioBufferSourceNode | undefined
+let objectUrl = ''
+
+function audioElement() {
+  element ??= new Audio()
+  element.preload = 'auto'
+  return element
+}
 
 // 必须在点击事件中同步调用：手机浏览器只允许用户操作时开启声音。
 export function unlockAudio() {
+  const audio = audioElement()
+  if (!objectUrl && audio.paused) {
+    silentWav ||= URL.createObjectURL(encodeWav(new Float32Array(2205), 22050))
+    audio.src = silentWav
+    void audio.play().catch(() => undefined)
+  }
   const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-  if (!Context) return
-  context ??= new Context()
-  if (context.state === 'suspended') void context.resume().catch(() => undefined)
+  if (Context) {
+    context ??= new Context()
+    if (context.state === 'suspended') void context.resume().catch(() => undefined)
+    note({ contextState: context.state })
+  }
 }
 
 export function stopOffline() {
+  if (element && !element.paused) element.pause()
+  if (element) { element.onended = null; element.onerror = null; element.onplaying = null }
   const current = source
   source = undefined
   if (current) {
@@ -110,13 +172,35 @@ export function stopOffline() {
   }
 }
 
-// 合成并播放一遍。返回的 Promise 在播放结束时完成；onStart 在声音开始时调用。
-export async function speakOffline(text: string, rate: number, onStart: () => void, isCurrent: () => boolean) {
-  unlockAudio()
-  const clip = await synthesize(text, rate)
-  if (!isCurrent()) return
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string) {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms)
+    promise.then(value => { clearTimeout(timer); resolve(value) }, error => { clearTimeout(timer); reject(error) })
+  })
+}
+
+function playWithElement(clip: { samples: Float32Array; sampleRate: number }, onStart: () => void) {
+  const audio = audioElement()
+  stopOffline()
+  if (objectUrl) URL.revokeObjectURL(objectUrl)
+  objectUrl = URL.createObjectURL(encodeWav(clip.samples, clip.sampleRate))
+  audio.src = objectUrl
+  audio.currentTime = 0
+  return new Promise<void>((resolve, reject) => {
+    let started = false
+    const fail = (message: string) => { clearTimeout(startTimer); reject(new Error(message)) }
+    const startTimer = setTimeout(() => { if (!started) { audio.pause(); fail('音频播放器 4 秒内没有开始播放') } }, 4000)
+    audio.onplaying = () => { if (started) return; started = true; clearTimeout(startTimer); onStart() }
+    audio.onended = () => { clearTimeout(startTimer); if (started) resolve(); else fail('音频播放器没有播放就结束了') }
+    audio.onerror = () => fail('音频播放器无法解码 WAV')
+    audio.play().catch((error: unknown) => fail('音频播放器被浏览器阻止：' + (error instanceof Error ? error.name : String(error))))
+  })
+}
+
+async function playWithContext(clip: { samples: Float32Array; sampleRate: number }, onStart: () => void) {
   if (!context) throw new Error('当前浏览器不支持 Web Audio')
-  if (context.state === 'suspended') await context.resume()
+  if (context.state === 'suspended') await withTimeout(context.resume(), 2000, 'Web Audio 无法开启（' + context.state + '）')
+  note({ contextState: context.state })
   const buffer = context.createBuffer(1, clip.samples.length, clip.sampleRate)
   buffer.copyToChannel(clip.samples as Float32Array<ArrayBuffer>, 0)
   stopOffline()
@@ -132,4 +216,44 @@ export async function speakOffline(text: string, rate: number, onStart: () => vo
     node.start()
     onStart()
   })
+}
+
+// 合成并播放一遍。返回的 Promise 在播放结束时完成；onStart 在声音开始时调用。
+export async function speakOffline(text: string, rate: number, onStart: () => void, isCurrent: () => boolean) {
+  unlockAudio()
+  note({ step: '合成中', error: '', method: '' })
+  const began = performance.now()
+  let clip: { samples: Float32Array; sampleRate: number; rawPeak: number }
+  try {
+    clip = await synthesize(text, rate)
+  } catch (error) {
+    note({ step: '合成失败', error: error instanceof Error ? error.message : String(error) })
+    throw error
+  }
+  const seconds = Math.round((clip.samples.length / clip.sampleRate) * 100) / 100
+  const peak = clip.rawPeak
+  note({ step: '播放中', seconds, peak, playPeak: peakOf(clip.samples), synthMs: Math.round(performance.now() - began) })
+  if (!isCurrent()) return
+  if (peak < 0.01) {
+    note({ step: '合成结果为静音', error: '模型输出音量为 ' + peak })
+    throw new Error('合成结果为静音')
+  }
+  try {
+    note({ method: 'audio' })
+    await playWithElement(clip, onStart)
+    note({ step: '播放完成' })
+    return
+  } catch (error) {
+    note({ error: error instanceof Error ? error.message : String(error) })
+    if (!isCurrent()) return
+  }
+  try {
+    note({ method: 'webaudio', step: '改用 Web Audio 播放' })
+    await playWithContext(clip, onStart)
+    note({ step: '播放完成' })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    note({ step: '播放失败', error: offlineDiagnostics.value.error + '；' + reason })
+    throw error
+  }
 }
