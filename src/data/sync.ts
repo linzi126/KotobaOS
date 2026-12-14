@@ -47,6 +47,23 @@ export function saveSyncConfig(value: SyncConfig) {
   localStorage.setItem(configKey, JSON.stringify(parsed.data))
   return parsed.data
 }
+// —— 同步链接：在一台设备填好后，用链接或二维码带到其他设备，不用再输入令牌 ——
+// 设置放在 # 后面，不会发给 GitHub Pages 服务器；打开后应用立刻把它从地址栏去掉。
+export function syncLink(config: SyncConfig, base: string) {
+  const json = JSON.stringify({ r: config.repo, b: config.branch, p: config.path, t: config.token, a: config.auto })
+  const bytes = new TextEncoder().encode(json)
+  const code = btoa(String.fromCharCode(...bytes)).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
+  return base.replace(/#.*$/u, '') + '#/settings?sync=' + code
+}
+export function parseSyncCode(code: string): SyncConfig | undefined {
+  try {
+    const binary = atob(code.replace(/-/gu, '+').replace(/_/gu, '/'))
+    const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, char => char.charCodeAt(0)))) as Record<string, unknown>
+    const parsed = configSchema.safeParse({ repo: raw.r, branch: raw.b, path: raw.p, token: raw.t, auto: raw.a })
+    return parsed.success ? parsed.data : undefined
+  } catch { return undefined }
+}
+
 /** 停止同步：删除本机保存的令牌和同步状态（GitHub 上的文件保留）。 */
 export async function clearSync(database = db) {
   localStorage.removeItem(configKey)

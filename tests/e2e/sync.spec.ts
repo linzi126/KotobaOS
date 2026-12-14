@@ -45,9 +45,20 @@ test('GitHub 同步：一台设备收录后保存到 GitHub，另一台打开同
   expect(remote.text).not.toContain('github_pat_e2e_token')
   expect([...remote.tokens]).toEqual(['Bearer github_pat_e2e_token'])
 
-  // 第二台设备：填同一个仓库后拉下来。
+  // 第二台设备：打开第一台复制的同步链接，不用再填令牌。
+  await section.getByRole('button', { name: '显示二维码' }).click()
+  await expect(section.getByRole('img', { name: '同步链接二维码' })).toBeVisible()
+  await phone.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await section.getByRole('button', { name: '复制同步链接' }).click()
+  await expect(section.getByRole('button', { name: '已复制同步链接' })).toBeVisible()
+  const link = await phone.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(/#\/settings\?sync=/)
   const laptop = await device(await browser.newContext())
-  const other = await turnOnSync(laptop)
+  await laptop.goto(link.replace(/^https?:\/\/[^/]+/, ''))
+  await expect(laptop).toHaveURL(/#\/settings$/)
+  const other = laptop.getByRole('region', { name: 'GitHub 同步' })
+  await expect(other.getByRole('region', { name: '从同步链接开启' })).toContainText('me/kotoba-data')
+  await other.getByRole('button', { name: '开启同步' }).click()
   await expect(other.getByRole('status').first()).toContainText('新增')
   await laptop.goto('/#/library')
   await expect(laptop.locator('.entry-row')).toHaveCount(1)

@@ -14,7 +14,9 @@ import {
 } from '../pwa'
 import { entries, scenes } from '../store'
 import { setTheme, theme, themeLabels, type Theme } from '../theme'
-import { clearSync, loadSyncConfig, saveSyncConfig, undoLastSync, type SyncConfig } from '../data/sync'
+import { useRoute, useRouter } from 'vue-router'
+import { renderSVG } from 'uqr'
+import { clearSync, loadSyncConfig, parseSyncCode, saveSyncConfig, syncLink, undoLastSync, type SyncConfig } from '../data/sync'
 import { runSync, startAutoSync, syncStatus } from '../sync-runner'
 
 // —— 学习 ——
@@ -103,6 +105,31 @@ async function stopSync() {
 }
 async function undoSync() {
   syncUndoMessage.value = await undoLastSync() ? '已撤销上次同步拉取的改动。' : '没有可撤销的同步。'
+}
+// 带到其他设备：同步链接和二维码（里面有令牌）。
+const link = computed(() => syncOn.value ? syncLink(sync.value, location.href) : '')
+const showQr = ref(false)
+const qrSvg = computed(() => showQr.value && link.value ? renderSVG(link.value, { border: 2 }) : '')
+const linkCopied = ref(false)
+async function copyLink() {
+  try { await navigator.clipboard.writeText(link.value); linkCopied.value = true } catch { showQr.value = true }
+}
+// 从同步链接打开：先把设置从地址栏去掉，再请用户确认。
+const route = useRoute()
+const router = useRouter()
+const incoming = ref<SyncConfig>()
+if (typeof route.query.sync === 'string') {
+  const parsed = parseSyncCode(route.query.sync)
+  if (parsed) incoming.value = parsed
+  else syncError.value = '同步链接无效或不完整，请在已开启同步的设备上重新复制。'
+  void router.replace({ path: '/settings', query: {} })
+  onMounted(() => document.getElementById('sync')?.scrollIntoView({ block: 'start' }))
+}
+async function acceptIncoming() {
+  if (!incoming.value) return
+  sync.value = incoming.value
+  incoming.value = undefined
+  await saveSync()
 }
 
 // —— 备份 ——
@@ -264,7 +291,14 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
   <section id="sync" class="card" aria-labelledby="sync-title">
     <h2 id="sync-title">GitHub 同步</h2>
     <p class="hint">把词库自动保存到你的 GitHub 仓库里的一个 JSON 文件，多台设备填同一个仓库就能互相同步。公开仓库里的内容任何人都能看到。</p>
-    <details :open="!syncOn">
+    <div v-if="incoming" class="notice sync-incoming" role="region" aria-label="从同步链接开启">
+      <p>要在这台设备上开启同步吗？仓库 <b>{{ incoming.repo }}</b>，文件 {{ incoming.path }}。这台设备上的词库会和 GitHub 上的合并，不会丢失。</p>
+      <div class="actions">
+        <button type="button" class="primary" @click="acceptIncoming">开启同步</button>
+        <button type="button" class="ghost" @click="incoming = undefined">不用了</button>
+      </div>
+    </div>
+    <details :open="!syncOn && !incoming">
       <summary>{{ syncOn ? '修改同步设置' : '设置步骤' }}</summary>
       <ol class="plain-list small">
         <li>在 GitHub 新建一个仓库（公开或私有都可以），或用已有的仓库。</li>
@@ -294,6 +328,16 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
         <button type="button" class="ghost danger" @click="stopSync">停止同步</button>
       </div>
       <p v-if="syncUndoMessage" class="hint" role="status">{{ syncUndoMessage }}</p>
+      <div class="sync-share">
+        <h3>在其他设备上同步</h3>
+        <p class="hint">在手机上扫二维码，或把链接发给自己，在另一台设备打开，点「开启同步」就行，不用再填令牌。链接里带着访问令牌，只发给自己。</p>
+        <div class="actions">
+          <button type="button" @click="copyLink">{{ linkCopied ? '已复制同步链接' : '复制同步链接' }}</button>
+          <button type="button" class="ghost" :aria-expanded="showQr" @click="showQr = !showQr">{{ showQr ? '收起二维码' : '显示二维码' }}</button>
+        </div>
+        <!-- eslint-disable-next-line vue/no-v-html -- 二维码 SVG 由本地库生成 -->
+        <div v-if="qrSvg" class="sync-qr" role="img" aria-label="同步链接二维码" v-html="qrSvg"></div>
+      </div>
       <p class="hint">同步会合并两边的数据：同一条表达取最后修改的版本；在一台设备上删除的，其他设备同步后也会删除。GitHub 保留每次同步的历史版本。停止同步只删除本机的令牌，GitHub 上的文件保留。</p>
     </template>
   </section>

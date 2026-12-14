@@ -27,7 +27,7 @@ IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`�
 | `sync-state` | GitHub 同步状态：上次同步时文件的 sha、内容哈希、时间，上次同步时本机有哪些 ID（用来发现本机删除），以及删除记录 |
 | `sync-undo` | 最近一次同步从 GitHub 拉下来时新增、覆盖、删除的内容，用来撤销 |
 
-GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStorage `kotoba-github-sync`，不进数据库、备份和同步文件。应用不保存任何 AI 密钥；旧版本留下的 localStorage `kotoba-ai` 在启动时删除。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-form-reply`（手动填写）、`kotoba-chat-meaning-reply`（批量补中文）。
+GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStorage `kotoba-github-sync`，不进数据库、备份和同步文件。「同步链接」把这些设置（含令牌）用 base64url 编在 `#/settings?sync=` 后面，只在用户复制或显示二维码时生成；打开链接后应用立即把它从地址栏去掉，确认后才写入 localStorage。应用不保存任何 AI 密钥；旧版本留下的 localStorage `kotoba-ai` 在启动时删除。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-form-reply`（手动填写）、`kotoba-chat-meaning-reply`（批量补中文）。
 
 ## 版本与迁移
 

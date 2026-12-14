@@ -533,3 +533,11 @@ small.pre { display: block; margin-top: .2rem; }
 .ec-example { font-size: 1.05rem; }
 .ec-edit-head { margin-top: 0; }
 @media (max-width: 720px) { .ec-text { font-size: 1.6rem; } .entry-card { padding: 1.1rem; } }
+
+/* 同步链接 */
+.sync-incoming { margin: .8rem 0; }
+.sync-incoming p { margin: 0 0 .6rem; }
+.sync-share { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.sync-share h3 { margin: 0 0 .3rem; font-size: .95rem; }
+.sync-qr { width: 220px; max-width: 100%; margin-top: .8rem; padding: .5rem; background: #fff; border-radius: var(--radius-sm, 8px); border: 1px solid var(--line); }
+.sync-qr svg { display: block; width: 100%; height: auto; }

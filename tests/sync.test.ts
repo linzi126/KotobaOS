@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, deleteEntry, patchEntry, type EntryInput } from '../src/data/entries'
-import { syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
+import { parseSyncCode, syncLink, syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
 
 const base: EntryInput = { text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source: '', sceneIds: [] }
 const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'kotoba-sync.json', token: 'github_pat_test', auto: true }
@@ -129,5 +129,17 @@ describe('GitHub 同步', () => {
     github.store.text = '{"hello":1}'
     await expect(syncNow(config, phone, github.fetcher)).rejects.toThrow('格式不对')
     expect(await phone.entries.count()).toBe(1)
+  })
+})
+
+describe('同步链接', () => {
+  it('把设置编进 # 后面，另一台设备解析出同样的设置；坏链接返回 undefined', () => {
+    const link = syncLink({ ...config, path: '日记/kotoba.json' }, 'https://linzi126.github.io/KotobaOS/#/settings')
+    expect(link.startsWith('https://linzi126.github.io/KotobaOS/#/settings?sync=')).toBe(true)
+    const code = link.split('sync=')[1]!
+    expect(code).toMatch(/^[\w-]+$/u)
+    expect(parseSyncCode(code)).toEqual({ ...config, path: '日记/kotoba.json' })
+    expect(parseSyncCode('abc')).toBeUndefined()
+    expect(parseSyncCode(code.slice(0, 20))).toBeUndefined()
   })
 })
