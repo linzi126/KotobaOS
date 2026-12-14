@@ -44,6 +44,10 @@ async function ask<T>(config: AiConfig, prompt: string, schema: z.ZodType<T>, ma
     if (!response.parsed_output) throw new Error('AI 返回的内容无法识别，请重试或手动填写。')
     return response.parsed_output
   } catch (error) {
+    // 账户没有余额时 API 返回 400，错误信息里带 credit balance。
+    if (error instanceof Anthropic.BadRequestError && /credit balance|billing/i.test(error.message)) {
+      throw new Error('Anthropic 账户余额不足：请到 console.anthropic.com 的 Billing 页面充值后再试。没有余额时也可以只用离线词典。')
+    }
     if (error instanceof Anthropic.AuthenticationError) throw new Error('API Key 无效，请在设置中检查。')
     if (error instanceof Anthropic.PermissionDeniedError) throw new Error('这个 API Key 没有调用该模型的权限。')
     if (error instanceof Anthropic.NotFoundError) throw new Error('找不到模型「' + config.model + '」，请在设置中检查模型名称。')

@@ -11,6 +11,7 @@
 - [x] 离线 JLPT 词典自动带出中文意思、例句、级别和词性，手动表单可以一键采用。证据：`prepare.test.ts`、`jlpt-deck.test.ts`、`core.spec.ts`「JLPT 词库…」。
 - [x] 配置 AI 后只输入一个词，自动填写意思和例句，并挑选场景，确认即收录。证据：`core.spec.ts`「配置 AI 后…」，使用模拟的 API 响应。
 - [x] AI 请求只包含这条表达、场景名和原句，返回结构经过校验。证据：`speech.test.ts`。
+- [x] Anthropic 账户没有余额时显示充值提示，整理结果保留离线词典的内容。证据：`core.spec.ts`「AI 账户没有余额…」，使用模拟的 400 响应。
 - [x] 批量粘贴：解析多种分隔符并去重，已有的表达只补场景。证据：`entries.test.ts`。
 - [ ] 真实 Anthropic API 的补全质量与错误提示（需要用户自己的密钥）。
 - [ ] MOJi 辞書网页查词链接在手机上可以打开（mojidict.com 拒绝自动化访问，未验证）。

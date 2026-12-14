@@ -332,3 +332,23 @@ test('JLPT 词库：按级别浏览、搜索，选词加入学习，撤销上次
   await page.getByRole('button', { name: '采用' }).click()
   await expect(page.getByLabel('中文意思')).not.toHaveValue('')
 })
+
+test('AI 账户没有余额时给出充值提示，整理结果仍保留离线内容', async ({ page }) => {
+  await page.route('https://api.anthropic.com/**', async route => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    await route.fulfill({
+      status: 400, headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.' } }),
+    })
+  })
+  await page.goto('/#/settings')
+  await page.getByLabel('API Key').fill('sk-ant-test-only')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.goto('/#/add')
+  await page.getByLabel(/输入日语/).fill('会計')
+  await page.getByRole('button', { name: '✨ 整理' }).click()
+  const card = page.getByRole('article', { name: '待确认：会計' })
+  await expect(card).toContainText('账户余额不足')
+  await expect(card).toContainText('かいけい')
+})

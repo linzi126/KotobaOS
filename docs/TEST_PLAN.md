@@ -32,6 +32,6 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 - `vue-tsc --noEmit`、`npm run build` 通过。
 - Vitest：8 个文件，36 项全部通过。
 - 预缓存 107 个文件，共约 5.0 MB（JMdict 去掉英文后从约 9.8 MB 降下来）。
-- Playwright：15 项全部通过（Chromium，桌面和 360px 手机视口）。
+- Playwright：16 项全部通过（Chromium，桌面和 360px 手机视口）。
 
 尚未验收：真机朗读（Google 在 GitHub Pages 上、安卓和 iOS 系统语音）、真实 Anthropic API、真机安装和离线、mojidict.com 链接。
