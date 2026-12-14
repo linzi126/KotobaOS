@@ -30,15 +30,18 @@ export async function todayCounts(dailyNew: number, database = db, now = new Dat
 /**
  * 下一张卡：先复习已到期的，再处理 20 分钟内到期的学习中卡片，最后按收录先后学新词（受每日上限限制）。
  * 每次都从数据库计算，刷新页面或换设备后进度不丢。
+ * only：'due' 只复习（不出新词）；'new' 只学新词（加上刚学、20 分钟内要再出现的卡片）。
  */
-export async function nextCard(dailyNew: number, database = db, now = new Date(), sceneId?: string): Promise<{ entry: Entry; mode: ReviewMode } | undefined> {
+export type ReviewOnly = 'due' | 'new'
+
+export async function nextCard(dailyNew: number, database = db, now = new Date(), sceneId?: string, only?: ReviewOnly): Promise<{ entry: Entry; mode: ReviewMode } | undefined> {
   const filter = inScene(sceneId)
-  const due = await database.entries.where('due').belowOrEqual(now.toISOString())
+  const due = only === 'new' ? undefined : await database.entries.where('due').belowOrEqual(now.toISOString())
     .filter(entry => entry.card.state !== State.New && filter(entry)).first()
   const ahead = due ?? await database.entries.where('due').belowOrEqual(new Date(now.getTime() + learnAheadMs).toISOString())
     .filter(entry => (entry.card.state === State.Learning || entry.card.state === State.Relearning) && filter(entry)).first()
   let entry = ahead
-  if (!entry && await newLearnedToday(database, now) < dailyNew) {
+  if (!entry && only !== 'due' && await newLearnedToday(database, now) < dailyNew) {
     entry = await database.entries.orderBy('createdAt').filter(item => item.card.state === State.New && filter(item)).first()
   }
   return entry && { entry, mode: pickMode(entry) }

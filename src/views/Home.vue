@@ -49,11 +49,11 @@ function hideMigration() {
   <section class="card today" aria-labelledby="today-title">
     <div class="today-main">
       <h2 id="today-title">今天</h2>
-      <dl v-if="today" class="today-counts">
-        <div><dt>待复习</dt><dd>{{ today.due }}</dd></div>
-        <div><dt>新表达</dt><dd>{{ today.fresh }}</dd></div>
-        <div><dt>已收录</dt><dd>{{ entries.length }}</dd></div>
-      </dl>
+      <nav v-if="today" class="today-counts" aria-label="今天">
+        <RouterLink class="count-link" to="/review?only=due" :aria-label="`待复习 ${today.due} 条，开始复习`"><span class="n">{{ today.due }}</span><span class="l">待复习</span></RouterLink>
+        <RouterLink class="count-link" to="/review?only=new" :aria-label="`新表达 ${today.fresh} 条，开始学习`"><span class="n">{{ today.fresh }}</span><span class="l">新表达</span></RouterLink>
+        <RouterLink class="count-link" to="/library" :aria-label="`已收录 ${entries.length} 条，查看词库`"><span class="n">{{ entries.length }}</span><span class="l">已收录</span></RouterLink>
+      </nav>
     </div>
     <div class="actions">
       <RouterLink v-if="today && (today.due || today.fresh)" class="button primary" to="/review">开始复习</RouterLink>

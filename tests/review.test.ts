@@ -33,6 +33,22 @@ describe('复习队列', () => {
     expect((await nextCard(2, db, t0))?.entry.text).toBe('取り急ぎ')
   })
 
+  it('只学新表达 / 只复习到期：互不混入', async () => {
+    const t0 = new Date('2026-12-01T09:00:00Z')
+    const old = await addEntry({ ...base, text: '会計', meaning: '结账' }, db, t0)
+    await gradeEntry(old.id, Rating.Easy, 'recognize', db, t0)
+    const later = new Date('2026-12-30T09:00:00Z')
+    const fresh = await addEntry({ ...base, text: '議事録', meaning: '会议记录' }, db, later)
+    expect((await nextCard(10, db, later))?.entry.id).toBe(old.id)
+    expect((await nextCard(10, db, later, undefined, 'new'))?.entry.id).toBe(fresh.id)
+    expect((await nextCard(10, db, later, undefined, 'due'))?.entry.id).toBe(old.id)
+    await gradeEntry(old.id, Rating.Easy, 'recognize', db, later)
+    expect(await nextCard(10, db, later, undefined, 'due')).toBeUndefined()
+    // 刚学的新表达答错，20 分钟内在「只学新表达」里再出现。
+    await gradeEntry(fresh.id, Rating.Again, 'recognize', db, later)
+    expect((await nextCard(10, db, later, undefined, 'new'))?.entry.id).toBe(fresh.id)
+  })
+
   it('答错的学习中卡片在 20 分钟内再次出现；撤销恢复原状态', async () => {
     const t0 = new Date('2026-12-14T09:00:00Z')
     const entry = await addEntry({ ...base, text: '恐れ入ります', meaning: '不好意思（客气）' }, db, t0)

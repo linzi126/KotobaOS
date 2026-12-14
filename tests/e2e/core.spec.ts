@@ -399,3 +399,27 @@ test('离线词典：收录时模糊查询，看中文意思、日语解释和�
   await expect(page.getByLabel(/输入日语/)).toHaveValue('会計士')
   await expect(dict.getByRole('button', { name: '查看 会計士' })).toBeVisible()
 })
+
+test('首页「今天」：点数字直接学新表达、复习到期、查看已收录', async ({ page }) => {
+  await addEntry(page, '取り急ぎ', '先简单（回复）', '邮件')
+  await page.goto('/')
+  const today = page.getByRole('navigation', { name: '今天' })
+  await expect(today.getByRole('link', { name: '已收录 1 条，查看词库' })).toBeVisible()
+
+  await today.getByRole('link', { name: '新表达 1 条，开始学习' }).click()
+  await expect(page.getByRole('heading', { name: '学新表达' })).toBeVisible()
+  await expect(page.locator('.target')).toContainText('取り急ぎ')
+  await page.getByRole('button', { name: '显示答案' }).click()
+  await page.getByRole('button', { name: /^简单/ }).click()
+  await expect(page.getByText('完成 1 条，今天的新表达学完了')).toBeVisible()
+
+  await page.goto('/')
+  await today.getByRole('link', { name: /待复习 0 条/ }).click()
+  await expect(page.getByRole('heading', { name: '复习到期' })).toBeVisible()
+  await expect(page.getByText('现在没有需要复习的表达')).toBeVisible()
+
+  await page.goto('/')
+  await today.getByRole('link', { name: '已收录 1 条，查看词库' }).click()
+  await expect(page).toHaveURL(/#\/library$/)
+  await expect(page.locator('.entry-row')).toHaveCount(1)
+})

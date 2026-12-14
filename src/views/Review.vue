@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { Grade } from 'ts-fsrs'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import SceneChips from '../components/SceneChips.vue'
 import SpeakButton from '../components/SpeakButton.vue'
 import { sameText } from '../data/entries'
-import { gradeEntry, nextCard, todayCounts, undoReview } from '../data/review'
+import { gradeEntry, nextCard, todayCounts, undoReview, type ReviewOnly } from '../data/review'
 import type { Entry, ReviewMode } from '../data/schema'
 import { preferences } from '../data/settings'
 import { clozeText, previewIntervals, ratings } from '../data/srs'
@@ -13,6 +13,7 @@ import { sceneById } from '../store'
 
 const route = useRoute()
 const sceneId = typeof route.query.scene === 'string' ? route.query.scene : undefined
+const only = computed<ReviewOnly | undefined>(() => route.query.only === 'new' || route.query.only === 'due' ? route.query.only : undefined)
 const scene = computed(() => sceneId ? sceneById.value.get(sceneId) : undefined)
 
 const current = ref<{ entry: Entry; mode: ReviewMode }>()
@@ -39,7 +40,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    current.value = await nextCard(preferences.dailyNew, undefined, new Date(), sceneId)
+    current.value = await nextCard(preferences.dailyNew, undefined, new Date(), sceneId, only.value)
     remaining.value = await todayCounts(preferences.dailyNew, undefined, new Date(), sceneId)
   } catch {
     error.value = '读取复习队列失败，请刷新页面重试。'
@@ -108,6 +109,7 @@ function onKey(event: KeyboardEvent) {
   const rating = ratings.find(item => item.key === event.key)
   if (rating && revealed.value) rate(rating.grade)
 }
+watch(only, () => { done.value = 0; lastLog.value = undefined; void load() })
 onMounted(() => { void load(); window.addEventListener('keydown', onKey) })
 onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
@@ -115,7 +117,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <header class="page-head">
     <div>
-      <h1>复习<template v-if="scene"> · {{ scene.icon }} {{ scene.name }}</template></h1>
+      <h1>{{ only === 'new' ? '学新表达' : only === 'due' ? '复习到期' : '复习' }}<template v-if="scene"> · {{ scene.icon }} {{ scene.name }}</template></h1>
       <p v-if="remaining && current" class="muted small">待复习 {{ remaining.due }} · 新表达 {{ remaining.fresh }} · 本次已完成 {{ done }}</p>
     </div>
     <button v-if="lastLog" type="button" class="ghost" :disabled="busy" @click="undo">↶ 撤销「{{ lastLog.text }}」</button>
@@ -125,10 +127,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   <p v-if="loading && !current" class="muted">正在准备…</p>
 
   <section v-else-if="!current" class="card done">
-    <h2>{{ done ? `完成 ${done} 条，今天的复习结束了 🎉` : '现在没有需要复习的表达' }}</h2>
+    <h2 v-if="only === 'new'">{{ done ? `完成 ${done} 条，今天的新表达学完了 🎉` : '今天没有要学的新表达' }}</h2>
+    <h2 v-else>{{ done ? `完成 ${done} 条，今天的复习结束了 🎉` : '现在没有需要复习的表达' }}</h2>
     <p class="muted">新表达每天最多学 {{ preferences.dailyNew }} 条（可在设置中修改）。到期的表达会在合适的时间再出现。</p>
     <div class="actions">
-      <RouterLink class="button primary" to="/add">收录新表达</RouterLink>
+      <RouterLink v-if="only && remaining && (only === 'new' ? remaining.due : remaining.fresh)" class="button primary" :to="{ path: '/review', query: { ...(sceneId ? { scene: sceneId } : {}), only: only === 'new' ? 'due' : 'new' } }">{{ only === 'new' ? `去复习到期的 ${remaining.due} 条` : `去学新表达 ${remaining.fresh} 条` }}</RouterLink>
+      <RouterLink class="button" :class="only ? 'ghost' : 'primary'" to="/add">收录新表达</RouterLink>
       <RouterLink class="button ghost" :to="sceneId ? '/scene/' + sceneId : '/'">去场景演练</RouterLink>
     </div>
   </section>

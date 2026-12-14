@@ -24,7 +24,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/speech.test.ts` | 日语语音识别、Google 朗读地址和切分、假名转换 |
 | `tests/lookup.test.ts` | 离线查词：排序、假名模糊匹配、中文反查、索引和日语解释数据 |
 | `tests/app-update.test.ts` | 更新提示与更新日志解析 |
-| `tests/e2e/core.spec.ts` | 场景地图、收录、草稿、复习、演练、自动整理、AI 聊天补全、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联 |
+| `tests/e2e/core.spec.ts` | 场景地图、收录、草稿、复习、演练、自动整理、AI 聊天补全、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联、首页「今天」入口 |
 | `tests/e2e/pwa-*.spec.ts`、`app-update.spec.ts` | Service Worker 更新、旧版接管、离线、更新说明 |
 
 外部服务在测试中均被替换：Google 朗读请求被拦截并检查不带来源页；Web Speech 用测试替身。
@@ -32,8 +32,8 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 ## 2026-12-14 结果（重写版 + JLPT 词库 + 离线查词）
 
 - `vue-tsc --noEmit`、`npm run build` 通过。
-- Vitest：10 个文件，44 项全部通过。
+- Vitest：10 个文件，45 项全部通过。
 - 预缓存 103 个文件，共约 5.3 MB（含查词索引；日语解释 3.4 MB 不预缓存，用到时下载）。
-- Playwright：16 项全部通过（Chromium，桌面和 360px 手机视口）。
+- Playwright：17 项全部通过（Chromium，桌面和 360px 手机视口）。
 
 尚未验收：真机朗读（Google 在 GitHub Pages 上、安卓和 iOS 系统语音）、真机安装和离线、mojidict.com 链接。
