@@ -20,6 +20,17 @@ async function copy() {
     copied.value = '浏览器不允许自动复制，请在下面的框里长按全选后复制。'
   }
 }
+// 一键把剪贴板里 AI 的回复放进回复框，替换原有内容，不用手动长按全选。
+async function pasteReply() {
+  try {
+    const text = await navigator.clipboard.readText()
+    if (!text.trim()) { copied.value = '剪贴板是空的。请先在 AI 聊天里复制它的整段回复。'; return }
+    reply.value = text
+    copied.value = '已粘贴 AI 的回复（替换了框里原有内容），确认无误后点「' + (props.applyLabel ?? '填入') + '」。'
+  } catch {
+    copied.value = '浏览器不允许读取剪贴板，请在回复框里长按后选“粘贴”。'
+  }
+}
 function apply() {
   emit('apply', reply.value, () => { reply.value = '' })
 }
@@ -35,6 +46,7 @@ function apply() {
       </li>
       <li>粘贴到 <a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Claude</a>、<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a> 等 AI 聊天里发送。</li>
       <li>
+        <button type="button" class="ghost" :disabled="busy" @click="pasteReply">📥 粘贴 AI 回复（替换）</button>
         <label class="field">
           <span class="label">把 AI 的回复粘贴到这里</span>
           <textarea v-model="reply" rows="3" spellcheck="false" autocomplete="off" placeholder='```json {"items":[…]} ```'></textarea>
