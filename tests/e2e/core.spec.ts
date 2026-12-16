@@ -319,7 +319,12 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
     { text: '見直す', reading: 'みなおす', meaning: '重新审视', kind: 'word', pos: '他动词·五段', jlpt: 'N2', jlptPoint: '自他动词区别', example: '計画を見直す。', exampleMeaning: '重新审视计划。', examples: [{ ja: '彼を見直した。', zh: '对他刮目相看。' }], note: '工作中常用。', scenes: ['会议'] },
     { text: 'とりいそぎ', reading: 'とりいそぎ', meaning: '先简单（回复）', kind: 'word', example: '取り急ぎご連絡まで。', exampleMeaning: '先简单联系一下。', note: '邮件结尾常用。', scenes: ['邮件・文书'] },
   ] }) + '\n```'
-  await page.getByLabel('把 AI 的回复粘贴到这里').fill(reply)
+  // 一键粘贴：读剪贴板并替换回复框里原有的内容。
+  await page.getByLabel('把 AI 的回复粘贴到这里').fill('旧的内容')
+  await page.evaluate(text => navigator.clipboard.writeText(text), reply)
+  await page.getByRole('button', { name: '📥 粘贴 AI 回复（替换）' }).click()
+  await expect(page.getByLabel('把 AI 的回复粘贴到这里')).toHaveValue(reply)
+  await expect(page.getByText('已粘贴 AI 的回复')).toBeVisible()
   await page.getByRole('button', { name: '填入确认卡' }).click()
   await expect(page.getByText('已填入 2 条')).toBeVisible()
   const card = page.getByRole('article', { name: '待确认：取り急ぎ' })
