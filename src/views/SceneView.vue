@@ -44,6 +44,7 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
       <MasteryBar :stats="sceneStats" />
       <div class="actions">
         <RouterLink v-if="sceneStats.total" class="button primary" :to="'/drill/' + scene.id">🎯 场景演练</RouterLink>
+        <RouterLink v-if="sceneStats.total" class="button" :to="'/read/' + scene.id">📖 场景读物</RouterLink>
         <RouterLink v-if="sceneStats.due" class="button" :to="'/review?scene=' + scene.id">只复习这个场景</RouterLink>
         <RouterLink class="button ghost" :to="'/add?scene=' + scene.id">＋ 收录到这里</RouterLink>
       </div>

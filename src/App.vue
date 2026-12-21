@@ -40,7 +40,7 @@ const tabs = [
   { to: '/library', label: '词库', icon: 'M5 19V5.5A1.5 1.5 0 0 1 6.5 4H19v13H6.5A1.5 1.5 0 0 0 5 18.5 1.5 1.5 0 0 0 6.5 20H19M9 8h6' },
   { to: '/settings', label: '设置', icon: 'M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4' },
 ]
-const owners: Record<string, string> = { scene: '/', drill: '/', scenes: '/', entry: '/library', jlpt: '/library', inbox: '/settings' }
+const owners: Record<string, string> = { scene: '/', drill: '/', read: '/', scenes: '/', entry: '/library', jlpt: '/library', inbox: '/settings' }
 function isActive(path: string) {
   const first = route.path.split('/')[1] ?? ''
   return (owners[first] ?? '/' + first) === path
