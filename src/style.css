@@ -295,6 +295,7 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 .m-mastered { background: var(--m-mastered); }
 .mastery-bar { display: flex; gap: 2px; height: .4rem; border-radius: 999px; overflow: hidden; background: var(--surface-3); margin-top: .5rem; }
 .mastery-bar span { min-width: 3px; }
+.scene-filter { margin: 0 0 .8rem; }
 .legend { display: flex; gap: .8rem; flex-wrap: wrap; font-size: .78rem; color: var(--muted); }
 
 /* —— 场景图标：唯一使用场景色的地方 —— */

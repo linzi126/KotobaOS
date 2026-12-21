@@ -11,7 +11,13 @@ import { entries, loaded, now, sceneHue, scenes, stats } from '../store'
 const today = ref<{ due: number; fresh: number }>()
 watch([entries, now], async () => { today.value = await todayCounts(preferences.dailyNew) }, { immediate: true })
 
-const groups = computed(() => groupScenes(scenes.value))
+// 场景筛选：默认只显示有收录的场景，可切到「全部」；选择记在本机。一条都没收录时显示全部。
+type SceneFilter = 'used' | 'all'
+const sceneFilter = ref<SceneFilter>((() => { try { return localStorage.getItem('kotoba-scene-filter') === 'all' ? 'all' : 'used' } catch { return 'used' } })())
+watch(sceneFilter, value => { try { localStorage.setItem('kotoba-scene-filter', value) } catch { /* 只在本页有效 */ } })
+const usedScenes = computed(() => scenes.value.filter(scene => (stats.value.get(scene.id)?.total ?? 0) > 0))
+const showFilter = computed(() => usedScenes.value.length > 0)
+const groups = computed(() => groupScenes(showFilter.value && sceneFilter.value === 'used' ? usedScenes.value : scenes.value))
 const unsorted = computed(() => stats.value.get(''))
 const masteredShare = computed(() => {
   const list = entries.value
@@ -79,6 +85,10 @@ function hideMigration() {
       </div>
     </div>
     <p v-if="entries.length" class="muted small">已掌握 {{ masteredShare }}%。点一个场景，查看这个场景下的全部表达，或开始演练。</p>
+    <div v-if="showFilter" class="segmented scene-filter" role="radiogroup" aria-label="显示哪些场景">
+      <button type="button" role="radio" :aria-checked="sceneFilter === 'used'" :class="{ on: sceneFilter === 'used' }" @click="sceneFilter = 'used'">有收录（{{ usedScenes.length }}）</button>
+      <button type="button" role="radio" :aria-checked="sceneFilter === 'all'" :class="{ on: sceneFilter === 'all' }" @click="sceneFilter = 'all'">全部（{{ scenes.length }}）</button>
+    </div>
 
     <div v-for="group in groups" :key="group.name" class="scene-group">
       <h3>{{ group.name }}</h3>
