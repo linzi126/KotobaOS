@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import SceneStory from '../components/SceneStory.vue'
 import SpeakButton from '../components/SpeakButton.vue'
 import { filterEntries } from '../data/entries'
 import { markWords, passagesFor, type Passage } from '../data/reader'
@@ -17,6 +18,9 @@ const id = computed(() => String(route.params.id || options.value[0]?.id || ''))
 const title = computed(() => id.value === '-' ? '未分场景' : scenes.value.find(scene => scene.id === id.value)?.name ?? '')
 // 新收录的在最上面。
 const list = computed(() => id.value ? filterEntries(entries.value, { sceneId: id.value }) : [])
+const tab = ref<'lines' | 'story'>(route.query.tab === 'story' ? 'story' : 'lines')
+const scene = computed(() => scenes.value.find(item => item.id === id.value))
+const showStory = computed(() => tab.value === 'story' && Boolean(scene.value))
 const limit = ref(pageSize)
 watch(id, () => { limit.value = pageSize })
 const shown = computed(() => list.value.slice(0, limit.value))
@@ -54,10 +58,15 @@ const items = computed(() => shown.value.map(entry => {
     <nav class="chips" aria-label="选择场景">
       <RouterLink v-for="option in options" :key="option.id" class="chip" :class="{ on: option.id === id }" :to="'/read/' + option.id" replace>{{ option.label }}</RouterLink>
     </nav>
+    <div v-if="scene" class="segmented scene-switch" role="radiogroup" aria-label="读物类型">
+      <button type="button" role="radio" :aria-checked="tab === 'lines'" :class="{ on: tab === 'lines' }" @click="tab = 'lines'">逐词例句</button>
+      <button type="button" role="radio" :aria-checked="tab === 'story'" :class="{ on: tab === 'story' }" @click="tab = 'story'">连贯文章</button>
+    </div>
     <p class="actions"><button type="button" class="ghost" :aria-pressed="showChinese" @click="showChinese = !showChinese">{{ showChinese ? '隐藏中文' : '显示中文' }}</button></p>
   </template>
 
-  <section v-if="items.length" class="card" aria-label="读物内容">
+  <SceneStory v-if="showStory && scene" :key="scene.id" :scene="scene" :entries="list" :show-chinese="showChinese" />
+  <section v-else-if="items.length" class="card" aria-label="读物内容">
     <article v-for="{ entry, state, passages } in items" :key="entry.id" class="reader-item" :aria-label="entry.text">
       <p class="reader-word"><RouterLink :to="'/entry/' + entry.id" lang="ja">{{ entry.text }}</RouterLink><span v-if="entry.reading && entry.reading !== entry.text" lang="ja">（{{ entry.reading }}）</span><template v-if="showChinese && entry.meaning"> {{ entry.meaning }}</template></p>
       <div v-for="item in passages" :key="item.ja">
@@ -72,5 +81,5 @@ const items = computed(() => shown.value.map(entry => {
     <p v-if="list.length > limit" class="actions"><button type="button" class="ghost" @click="limit += pageSize">再显示 {{ Math.min(pageSize, list.length - limit) }} 条</button></p>
   </section>
   <p v-else-if="loaded" class="empty">{{ options.length ? '这个场景还没有表达。' : '还没有收录表达。' }}<RouterLink to="/add">去收录</RouterLink></p>
-  <p v-if="items.length" class="hint">例句来自词条里保存的例句、JLPT 词库、Tatoeba 和维基词典，应用不会自己编句子。词典例句多为通用句子或搭配，部分 Tatoeba 中文为机器翻译，仅供参考。</p>
+  <p v-if="items.length && !showStory" class="hint">例句来自词条里保存的例句和备注、AI 补全的场景句、JLPT 词库、Tatoeba 和维基词典，应用不会自己编句子。词典例句多为通用句子或搭配，部分 Tatoeba 中文为机器翻译，仅供参考。</p>
 </template>

@@ -22,6 +22,7 @@ const fillItem = z.object({
   jlpt: text.default(''),
   jlptPoint: text.default(''),
   examples: z.array(z.object({ ja: text.default(''), zh: text.default('') }).catch({ ja: '', zh: '' })).optional().catch([]).default([]),
+  sceneLine: z.object({ ja: text.default(''), zh: text.default('') }).optional().catch(undefined),
   scenes: z.array(text).optional().catch([]).default([]),
 })
 export type ChatFill = z.infer<typeof fillItem>
@@ -47,12 +48,13 @@ export function draftPrompt(items: { text: string; context?: string }[], sceneNa
     '- example：一句在日本生活或工作中最常用的日语例句；本身是句子或给了原句时，直接用原句',
     '- exampleMeaning：例句的中文翻译',
     '- examples：再给 2 句不同场合的日常常用例句，每句含 ja（日语）和 zh（中文）；本身是句子时可为 []',
+    '- sceneLine：以后写场景文章的素材。在最常用到的那个场景里，日本人实际会说或会写的一句话，含 ja 和 zh；和上面的例句不同，单独看也能明白是在做什么；人名用田中、佐藤这类常见姓，不写真实公司和人物；想不出自然的就留空',
     '- note：一两句中文用法提示（语气、礼貌程度、常见搭配、近义词区别或易错点）',
     '- scenes：从可选场景中挑 1–2 个最常用到的，原样写场景名；都不合适时为 []',
     '',
     '只回复一个 JSON 代码块，不要其他文字，格式如下：',
     '```json',
-    '{"items":[{"text":"","reading":"","meaning":"","kind":"word","pos":"","jlpt":"","jlptPoint":"","example":"","exampleMeaning":"","examples":[{"ja":"","zh":""}],"note":"","scenes":[]}]}',
+    '{"items":[{"text":"","reading":"","meaning":"","kind":"word","pos":"","jlpt":"","jlptPoint":"","example":"","exampleMeaning":"","examples":[{"ja":"","zh":""}],"sceneLine":{"ja":"","zh":""},"note":"","scenes":[]}]}',
     '```',
   ].filter((line, index, all) => line || all[index - 1]).join('\n')
 }
@@ -116,7 +118,20 @@ export function fillNote(fill: ChatFill, mainExample = fill.example) {
     const ja = item.ja.trim()
     if (ja && ja !== mainExample.trim()) lines.push('例：' + ja + (item.zh.trim() ? '（' + item.zh.trim() + '）' : ''))
   }
+  const line = fill.sceneLine?.ja.trim()
+  if (line && line !== mainExample.trim()) lines.push('场景句：' + line + (fill.sceneLine?.zh.trim() ? '（' + fill.sceneLine.zh.trim() + '）' : ''))
   return lines.join('\n')
+}
+
+/** 备注里「场景句：」「例：」开头的句子（由 fillNote 写入，也可以自己写）。 */
+export function noteLines(note: string, label: '场景句' | '例') {
+  return note.split('\n').flatMap(line => {
+    if (!line.startsWith(label + '：')) return []
+    const body = line.slice(label.length + 1).trim()
+    const match = body.match(/^(.*?)（([^（）]*)）$/u)
+    const ja = (match ? match[1] : body).trim()
+    return ja ? [{ ja, zh: match ? match[2].trim() : '' }] : []
+  })
 }
 
 /** 主例句：优先 example，没有时用 examples 的第一句。 */

@@ -1,6 +1,6 @@
 import Dexie, { type Table, type Transaction } from 'dexie'
 import { convertLegacy, type LegacyTables } from './legacy'
-import type { Entry, ReviewLog, Scene } from './schema'
+import type { Entry, ReviewLog, Scene, Story } from './schema'
 import { indexedSearchFields, searchGrams } from './search-keys'
 
 // v1–v6 是旧版的表结构，保留原样，旧数据不删除也不覆盖；v7 新增场景、表达和复习记录。
@@ -49,6 +49,7 @@ export class KotobaDB extends Dexie {
   declare scenes: Table<Scene, string>
   declare entries: Table<Entry, string>
   declare reviewLog: Table<ReviewLog, string>
+  declare stories: Table<Story, string>
   declare settings: Table<Setting, string>
   declare inbox: Table<LegacyInbox, string>
 
@@ -84,6 +85,8 @@ export class KotobaDB extends Dexie {
       entries: 'id,due,createdAt,updatedAt,kind,*sceneIds,text',
       reviewLog: 'id,entryId,createdAt',
     }).upgrade(transaction => migrateLegacy(transaction))
+    // v8 新增场景文章，原有表不变。
+    this.version(8).stores({ stories: 'id,sceneId,updatedAt' })
   }
 }
 
