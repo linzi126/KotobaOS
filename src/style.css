@@ -300,6 +300,8 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 .reader-word { margin: 0 0 .3rem; font-size: .85rem; color: var(--muted); }
 .reader-ja { margin: .35rem 0 0; font-size: 1.12rem; line-height: 1.9; overflow-wrap: anywhere; }
 .reader-ja a { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: .05rem .15rem; text-decoration: none; }
+.story-line { margin: .5rem 0 0; font-size: 1.12rem; line-height: 1.95; overflow-wrap: anywhere; }
+.story-line a { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: .05rem .15rem; text-decoration: none; }
 .reader-zh { margin: .1rem 0 0; color: var(--ink-2); }
 .legend { display: flex; gap: .8rem; flex-wrap: wrap; font-size: .78rem; color: var(--muted); }
 

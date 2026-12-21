@@ -43,10 +43,11 @@ export async function saveScene(input: Pick<Scene, 'name' | 'icon' | 'group'> & 
   })
 }
 
-/** 删除场景只解除词条与场景的关联，词条和学习记录都保留。 */
+/** 删除场景只解除词条与场景的关联，词条和学习记录都保留；这个场景的文章一起删除。 */
 export async function deleteScene(id: string, database = db) {
-  await database.transaction('rw', [database.scenes, database.entries], async () => {
+  await database.transaction('rw', [database.scenes, database.entries, database.stories], async () => {
     const now = new Date().toISOString()
+    await database.stories.where('sceneId').equals(id).delete()
     await database.entries.where('sceneIds').equals(id).modify(entry => {
       entry.sceneIds = entry.sceneIds.filter(sceneId => sceneId !== id)
       entry.updatedAt = now

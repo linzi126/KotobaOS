@@ -4,21 +4,21 @@ import { z } from 'zod'
 import { canonical, exportBackup, parseBackup, type Backup } from './backup'
 import { db, type KotobaDB } from './db'
 import { projectSyncUrl } from './project-sync'
-import type { Entry, ReviewLog, Scene } from './schema'
+import type { Entry, ReviewLog, Scene, Story } from './schema'
 
 export type SyncConfig = { repo: string; branch: string; path: string; token: string; auto: boolean; auth?: 'project' }
-type Table = 'scenes' | 'entries' | 'reviewLog'
-type Row = Scene | Entry | ReviewLog
+type Table = 'scenes' | 'entries' | 'reviewLog' | 'stories'
+type Row = Scene | Entry | ReviewLog | Story
 /** 删除记录：id → 删除时间。另一台设备据此删除同一条记录。 */
 export type Tombstones = Record<Table, Record<string, string>>
 type SyncState = { destination?: string; sha?: string; hash?: string; at?: string; base: Record<Table, string[]>; deleted: Tombstones }
 type SyncUndo = { at: string; added: Record<Table, string[]>; replaced: Record<Table, Row[]>; removed: Record<Table, Row[]> }
 export type SyncResult = { added: number; updated: number; removed: number; pushed: boolean }
 
-const tables: Table[] = ['scenes', 'entries', 'reviewLog']
+const tables: Table[] = ['scenes', 'entries', 'reviewLog', 'stories']
 const configKey = 'kotoba-github-sync'
 export const syncFormat = 'kotoba-os-sync'
-const empty = <T>(make: () => T) => ({ scenes: make(), entries: make(), reviewLog: make() })
+const empty = <T>(make: () => T) => ({ scenes: make(), entries: make(), reviewLog: make(), stories: make() })
 
 const configSchema = z.object({
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u, '仓库格式应为「用户名/仓库名」'),
@@ -34,7 +34,10 @@ const fileSchema = z.object({
   version: z.literal(1),
   savedAt: z.string(),
   backup: z.unknown(),
-  deleted: z.object({ scenes: tombstoneSchema, entries: tombstoneSchema, reviewLog: tombstoneSchema }),
+  // 场景文章放在 backup 外面：还没更新的设备按旧格式校验 backup，不会因此同步失败。
+  stories: z.unknown().optional(),
+  // 较早版本写的同步文件没有 stories。
+  deleted: z.object({ scenes: tombstoneSchema, entries: tombstoneSchema, reviewLog: tombstoneSchema, stories: tombstoneSchema.default({}) }),
 })
 
 export function loadSyncConfig(): SyncConfig | undefined {
@@ -143,8 +146,9 @@ const destinationKey = (config: SyncConfig) => JSON.stringify([config.repo.toLow
 async function readState(database: KotobaDB, config?: SyncConfig): Promise<SyncState> {
   const row = await database.settings.get('sync-state')
   const state = row?.value as SyncState | undefined
-  return state && (!config || !state.destination || state.destination === destinationKey(config))
-    ? state : { base: empty(() => []), deleted: empty(() => ({})) }
+  if (!state || (config && state.destination && state.destination !== destinationKey(config))) return { base: empty(() => []), deleted: empty(() => ({})) }
+  // 较早版本保存的状态没有新加的表。
+  return { ...state, base: { ...empty(() => []), ...state.base }, deleted: { ...empty(() => ({})), ...state.deleted } }
 }
 
 export async function bindOldSyncState(config: SyncConfig, database = db) {
@@ -160,7 +164,7 @@ export async function bindOldSyncState(config: SyncConfig, database = db) {
  * 别的设备删掉的（且本机之后没再改过）删除。记下撤销信息，可以用「撤销上次同步」还原。
  */
 async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string) {
-  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const undo: SyncUndo = { at: now, added: empty(() => []), replaced: empty(() => []), removed: empty(() => []) }
     const result = { added: 0, updated: 0, removed: 0 }
     for (const name of tables) {
@@ -188,10 +192,11 @@ async function applyRemote(backup: Backup, deleted: Tombstones, database: Kotoba
 
 /** 撤销上次同步拉取的改动。恢复的记录更新时间改为现在，下次同步时以本机为准。 */
 export async function undoLastSync(database: KotobaDB = db, now = new Date()) {
-  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const row = await database.settings.get('sync-undo')
     if (!row) return false
-    const undo = row.value as SyncUndo
+    const saved = row.value as SyncUndo
+    const undo: SyncUndo = { at: saved.at, added: { ...empty(() => []), ...saved.added }, replaced: { ...empty(() => []), ...saved.replaced }, removed: { ...empty(() => []), ...saved.removed } }
     const time = now.toISOString()
     const touch = (item: Row) => ('updatedAt' in item ? { ...item, updatedAt: time } : item)
     for (const name of tables) {
@@ -224,7 +229,7 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
     const remote = await readRemote(config, fetcher)
 
     // 本机自上次同步以来删掉的记录。
-    const deleted: Tombstones = { scenes: { ...state.deleted.scenes }, entries: { ...state.deleted.entries }, reviewLog: { ...state.deleted.reviewLog } }
+    const deleted = Object.fromEntries(tables.map(name => [name, { ...state.deleted[name] }])) as Tombstones
     const before = await exportBackup(database)
     for (const name of tables) {
       const present = new Set(before[name].map(row => row.id))
@@ -235,7 +240,7 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
     if (remote && remote.sha !== state.sha) {
       let parsed: z.infer<typeof fileSchema>
       try { parsed = fileSchema.parse(JSON.parse(remote.text)) } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。可以换一个文件路径。') }
-      const backup = parseBackup(parsed.backup)
+      const backup = parseBackup({ ...(parsed.backup as object), stories: parsed.stories ?? [] })
       remoteHash = await digest(canonical({ backup: { ...backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
       for (const name of tables) for (const [id, at] of Object.entries(parsed.deleted[name])) if (!deleted[name][id] || at > deleted[name][id]!) deleted[name][id] = at
       const result = await applyRemote(backup, deleted, database, time)
@@ -249,10 +254,10 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
     for (const name of tables) for (const row of local[name] as Row[]) delete deleted[name][row.id]
     const content = { backup: { ...local, exportedAt: '' }, deleted }
     const hash = await digest(canonical(content))
-    const base = { scenes: local.scenes.map(row => row.id), entries: local.entries.map(row => row.id), reviewLog: local.reviewLog.map(row => row.id) }
+    const base = Object.fromEntries(tables.map(name => [name, (local[name] as Row[]).map(row => row.id)])) as Record<Table, string[]>
     let sha = remote?.sha
     if (hash !== remoteHash) {
-      const file = { format: syncFormat, version: 1, savedAt: time, backup: local, deleted }
+      const file = { format: syncFormat, version: 1, savedAt: time, backup: { ...local, stories: undefined }, stories: local.stories, deleted }
       try {
         sha = await writeRemote(config, JSON.stringify(file, null, 1) + '\n',
           remote?.sha, `Kotoba 同步：${local.entries.length} 条表达（${time.slice(0, 16).replace('T', ' ')} UTC）`, fetcher)

@@ -62,7 +62,27 @@ export const reviewSchema = z.strictObject({
   createdAt: date,
 })
 
+/** 场景文章：把一个场景里收录的表达写进一篇日本人在这个场景真实会读到或说到的文章。由用户借助 AI 聊天生成。 */
+export const storyLimit = 30
+export const storySchema = z.strictObject({
+  id,
+  sceneId: id,
+  title: z.string().trim().min(1).max(100),
+  genre: z.string().max(40),
+  body: z.string().trim().min(1).max(10000),
+  translation: z.string().max(10000),
+  /** 这篇文章负责用上的表达（每篇最多 storyLimit 条）。 */
+  entryIds: z.array(id).max(storyLimit),
+  /** AI 报告的用法：表达在正文里出现的原样写法，应用会再核对。 */
+  uses: z.array(z.strictObject({ entryId: id, form: z.string().max(100) })).max(storyLimit),
+  /** AI 认为放进这个场景不自然而没有用的表达和原因。 */
+  skipped: z.array(z.strictObject({ entryId: id, reason: z.string().max(300) })).max(storyLimit),
+  createdAt: date,
+  updatedAt: date,
+})
+
 export type Scene = z.infer<typeof sceneSchema>
+export type Story = z.infer<typeof storySchema>
 export type Entry = z.infer<typeof entrySchema>
 export type EntryKind = Entry['kind']
 export type SavedCard = z.infer<typeof cardSchema>

@@ -25,6 +25,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/lookup.test.ts` | 离线查词：排序、假名模糊匹配、中文反查、完整词表查询、分桶哈希、索引和解释数据（中文意思、繁转简、WordNet 补充） |
 | `tests/sync.test.ts` | GitHub 同步（假 GitHub）：首次上传、拉取、较新优先、删除同步、删除后再改、409 重试、撤销、错误时不改本机 |
 | `tests/app-update.test.ts` | 更新提示与更新日志解析 |
+| `tests/stories.test.ts` | 场景文章：提示词素材、回复核对、改写与分篇、撤销、备份、同步（含旧版设备）、v7 升级 v8 |
 | `tests/reader.test.ts`、`tests/e2e/reader.spec.ts` | 场景读物：用随应用发布的词典取例句、过滤杂质、读音不同不混用、变形高亮；新收录自动加入、隐藏中文、断网可读、手机宽度 |
 | `tests/e2e/core.spec.ts` | 场景地图（有收录 / 全部切换）、收录、草稿、复习、演练、自动整理、AI 聊天补全（含一键粘贴替换回复）、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联、首页「今天」入口 |
 | `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：收录、拉取、删除、停止同步 |

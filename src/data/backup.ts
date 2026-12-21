@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { db, type KotobaDB } from './db'
 import { convertLegacy, type LegacyTables } from './legacy'
-import { entrySchema, reviewSchema, sceneSchema, type Entry, type ReviewLog, type Scene } from './schema'
+import { entrySchema, reviewSchema, sceneSchema, storySchema, type Entry, type ReviewLog, type Scene, type Story } from './schema'
 
 export const backupVersion = 2
 const envelope = z.strictObject({
@@ -11,6 +11,8 @@ const envelope = z.strictObject({
   scenes: z.array(sceneSchema),
   entries: z.array(entrySchema),
   reviewLog: z.array(reviewSchema),
+  /** 场景文章：较早的备份没有这一项。 */
+  stories: z.array(storySchema).default([]),
 })
 export type Backup = z.infer<typeof envelope>
 const legacyEnvelope = z.object({
@@ -35,7 +37,7 @@ export function parseBackup(value: unknown): Backup & { legacy: boolean } {
     const old = legacyEnvelope.safeParse(value)
     if (!old.success) throw new Error('旧版备份文件格式不完整。')
     const converted = convertLegacy(old.data.tables as LegacyTables)
-    backup = { format: 'kotoba-os', version: backupVersion, exportedAt: new Date().toISOString(), scenes: converted.scenes, entries: converted.entries, reviewLog: converted.reviews }
+    backup = { format: 'kotoba-os', version: backupVersion, exportedAt: new Date().toISOString(), scenes: converted.scenes, entries: converted.entries, reviewLog: converted.reviews, stories: [] }
     legacy = true
   } else {
     const parsed = envelope.safeParse(value)
@@ -45,24 +47,27 @@ export function parseBackup(value: unknown): Backup & { legacy: boolean } {
   unique(backup.scenes, '场景')
   unique(backup.entries, '表达')
   unique(backup.reviewLog, '复习记录')
+  unique(backup.stories, '场景文章')
   const entryIds = new Set(backup.entries.map(entry => entry.id))
   if (backup.reviewLog.some(log => !entryIds.has(log.entryId))) throw new Error('复习记录引用了备份中不存在的表达。')
   return { ...backup, legacy }
 }
 
 export async function exportBackup(database = db): Promise<Backup> {
-  return database.transaction('r', [database.scenes, database.entries, database.reviewLog], async () => ({
+  return database.transaction('r', [database.scenes, database.entries, database.reviewLog, database.stories], async () => ({
     format: 'kotoba-os' as const,
     version: backupVersion as typeof backupVersion,
     exportedAt: new Date().toISOString(),
     scenes: await database.scenes.toArray(),
     entries: await database.entries.toArray(),
     reviewLog: await database.reviewLog.toArray(),
+    stories: await database.stories.toArray(),
   }))
 }
 
 type Plan = { add: number; same: number; newer: number; older: number }
-export type RestorePreview = Record<'scenes' | 'entries' | 'reviewLog', Plan>
+export const backupTables = ['scenes', 'entries', 'reviewLog', 'stories'] as const
+export type RestorePreview = Record<typeof backupTables[number], Plan>
 
 /** 键排序后的 JSON，用来判断两条记录内容是否相同。 */
 export function canonical(row: object) {
@@ -91,21 +96,22 @@ export async function previewRestore(backup: Backup, database = db): Promise<Res
     scenes: (await compare(backup.scenes, database.scenes)).plan,
     entries: (await compare(backup.entries, database.entries)).plan,
     reviewLog: (await compare(backup.reviewLog, database.reviewLog)).plan,
+    stories: (await compare(backup.stories, database.stories)).plan,
   }
 }
 
-type UndoRecord = { at: string; added: Record<string, string[]>; replaced: { scenes: Scene[]; entries: Entry[]; reviewLog: ReviewLog[] } }
+type UndoRecord = { at: string; added: Record<string, string[]>; replaced: { scenes: Scene[]; entries: Entry[]; reviewLog: ReviewLog[]; stories?: Story[] } }
 
 /**
  * 合并备份：本机没有的记录加入；同一条记录取更新时间较新的版本；本机较新的保留不动。
  * 整个过程在一个事务里完成，并记下撤销信息，可以用「撤销上次恢复」还原。
  */
 export async function restoreBackup(backup: Backup, database: KotobaDB = db) {
-  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
-    const undo: UndoRecord = { at: new Date().toISOString(), added: {}, replaced: { scenes: [], entries: [], reviewLog: [] } }
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
+    const undo: UndoRecord = { at: new Date().toISOString(), added: {}, replaced: { scenes: [], entries: [], reviewLog: [], stories: [] } }
     const result = { added: 0, updated: 0, kept: 0 }
-    for (const name of ['scenes', 'entries', 'reviewLog'] as const) {
-      const rows = backup[name] as (Scene | Entry | ReviewLog)[]
+    for (const name of backupTables) {
+      const rows = backup[name] as (Scene | Entry | ReviewLog | Story)[]
       const table = database.table(name)
       const { decisions } = await compare(rows, table)
       const writes: object[] = []
@@ -114,7 +120,7 @@ export async function restoreBackup(backup: Backup, database: KotobaDB = db) {
         const decision = decisions[index]
         if (decision === 'add') { writes.push(row); undo.added[name].push(row.id); result.added++ }
         else if (decision === 'keep') result.kept++
-        else if (decision !== 'same') { writes.push(row); (undo.replaced[name] as object[]).push(decision.replace); result.updated++ }
+        else if (decision !== 'same') { writes.push(row); ((undo.replaced[name] ??= []) as object[]).push(decision.replace); result.updated++ }
       })
       await table.bulkPut(writes)
     }
@@ -124,11 +130,11 @@ export async function restoreBackup(backup: Backup, database: KotobaDB = db) {
 }
 
 export async function undoLastRestore(database: KotobaDB = db) {
-  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.settings], async () => {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const row = await database.settings.get('restore-undo')
     if (!row) return false
     const undo = row.value as UndoRecord
-    for (const name of ['scenes', 'entries', 'reviewLog'] as const) {
+    for (const name of backupTables) {
       await database.table(name).bulkDelete(undo.added[name] ?? [])
       await database.table(name).bulkPut(undo.replaced[name] ?? [])
     }

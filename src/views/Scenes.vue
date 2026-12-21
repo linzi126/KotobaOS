@@ -94,7 +94,7 @@ async function move(id: string, step: number) {
         <button type="button" class="ghost small" @click="edit(scene.id)">编辑</button>
         <button v-if="confirming !== scene.id" type="button" class="ghost small danger" @click="confirming = scene.id">删除</button>
         <span v-else class="confirm">
-          <span class="small">删除场景（表达保留）？</span>
+          <span class="small">删除场景和它的文章（表达保留）？</span>
           <button type="button" class="small danger" @click="remove(scene.id)">确认</button>
           <button type="button" class="ghost small" @click="confirming = ''">取消</button>
         </span>
