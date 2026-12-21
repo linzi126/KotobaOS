@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formIn, markWords, passagesFor, pickPassages } from '../src/data/reader'
 
-const entry = (text: string, more = {}) => ({ id: text, text, reading: '', kind: 'word' as const, example: '', exampleMeaning: '', meaning: '', ...more })
+const entry = (text: string, more = {}) => ({ id: text, text, reading: '', kind: 'word' as const, example: '', exampleMeaning: '', meaning: '', note: '', ...more })
 
 describe('场景读物', () => {
   beforeEach(() => vi.stubGlobal('fetch', async (url: string) => new Response(await readFile('public/' + url.replace(/^\//u, '')))))
@@ -29,6 +29,13 @@ describe('场景读物', () => {
   it('お会計 用「会計」里写作 お会計 的例句；查不到时为空，不编造', async () => {
     expect((await passagesFor(entry('お会計')))[0]?.ja).toBe('お会計お願いします。')
     expect(await passagesFor(entry('縁起物'))).toEqual([])
+  })
+  it('AI 补全的场景句和备注里的例句也进读物，并标明来源', async () => {
+    const result = await passagesFor(entry('縁起物', { note: '名词\n例：縁起物を飾る。（摆放吉祥物。）\n場景：x\n场景句：これ、縁起物だから部長へのお土産にしよう。（这是吉祥物，带给部长吧。）' }))
+    expect(result).toEqual([
+      { ja: 'これ、縁起物だから部長へのお土産にしよう。', zh: '这是吉祥物，带给部长吧。', source: 'AI 补全的场景句' },
+      { ja: '縁起物を飾る。', zh: '摆放吉祥物。', source: '词条备注' },
+    ])
   })
   it('读音不同的词不用 JLPT 例句；句子直接收入', async () => {
     expect((await passagesFor(entry('予約', { reading: 'ちがう' }))).every(item => item.source === '维基词典')).toBe(true)

@@ -2,13 +2,14 @@
 
 IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`，字段校验在 `src/data/schema.ts`（zod）。时间统一为 ISO UTC 字符串，ID 为 UUID。
 
-## 表（v7）
+## 表（v8）
 
 | 表 | 索引 | 内容 |
 | --- | --- | --- |
 | `scenes` | `id,group,order` | 场景：`name`、`icon`、`group`（生活 / 职场 / 媒体 / 自定义）、`order`、`note` |
 | `entries` | `id,due,createdAt,updatedAt,kind,*sceneIds,text` | 表达：`kind`（word / phrase / sentence）、`text`、`reading`、`meaning`、`example`、`exampleMeaning`、`note`、`source`、`sceneIds[]`、`starred`、`card`（FSRS 状态）、`due` |
 | `reviewLog` | `id,entryId,createdAt` | 复习记录：`rating`（1–4）、`mode`（recognize / produce / cloze / legacy）、评分前的 `before` 卡片 |
+| `stories` | `id,sceneId,updatedAt` | 场景文章：`sceneId`、`title`、`genre`、`body`、`translation`、`entryIds[]`（已写进或说明过不适合的表达，最多 30 条）、`uses[]`（在正文里的写法）、`skipped[]`（不适合的原因） |
 | `settings` | `id` | 键值，见下 |
 
 `card` 保存 ts-fsrs 的卡片字段（日期为 ISO 字符串，不保存已弃用的 `elapsed_days`）。`due` 冗余保存一份，便于按到期排序。
@@ -25,6 +26,7 @@ IndexedDB 名称 `kotoba-os`，用 Dexie 4 访问。定义在 `src/data/db.ts`�
 | `english-dropped`、`english-undo` | 启动时一次性去掉旧版留下的英文（「（英）」开头的意思、备注里「英：」开头的行），原值存在 english-undo，设置里可以还原 |
 | `jlpt-undo` | 最近一次从 JLPT 词库加入的新条目 ID，以及合并前的原条目，用来撤销 |
 | `sync-state` | GitHub 同步状态：上次同步时文件的 sha、内容哈希、时间，上次同步时本机有哪些 ID（用来发现本机删除），以及删除记录 |
+| `story-undo` | 最近一次保存或删除场景文章前的版本，用来撤销 |
 | `sync-undo` | 最近一次同步从 GitHub 拉下来时新增、覆盖、删除的内容，用来撤销 |
 
 GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStorage `kotoba-github-sync`，不进数据库、备份和同步文件。「同步链接」把这些设置（含令牌）用 base64url 编在 `#/settings?sync=` 后面，只在用户复制或显示二维码时生成；打开链接后应用立即把它从地址栏去掉，确认后才写入 localStorage。应用不保存任何 AI 密钥；旧版本留下的 localStorage `kotoba-ai` 在启动时删除。收录输入框和草稿保存在 localStorage：`kotoba-quick-input`、`kotoba-quick-drafts`、`kotoba-add-draft`。粘贴的 AI 聊天回复在填入前也先保存在本机：`kotoba-chat-reply`（收录页）、`kotoba-chat-form-reply`（手动填写）、`kotoba-chat-meaning-reply`（批量补中文）。
@@ -40,21 +42,23 @@ GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStor
   - 例句：取自 examples 表，或者遇见原文。搭配、近义、反义写进备注。
   - 学习进度：保留旧版回忆卡的 FSRS 状态，复习记录导入为 `legacy` 模式。
   - 没有日语的记录跳过，并计入 `skipped`。日期损坏的记录改用迁移时间。
+- v8 只新增 `stories`，其他表不变。测试：`tests/stories.test.ts`。
 - 测试：`tests/migration.test.ts` 先用真实的 v6 结构写入旧数据，再升级到 v7 进行验证。
 
 ## 写入规则
 
 - 评分在一个事务内更新卡片并写复习记录。撤销评分时，恢复评分前的卡片并删除这条记录。
-- 删除表达时，同时删除它的复习记录。删除场景只解除关联，表达保留。
+- 删除表达时，同时删除它的复习记录。删除场景只解除关联，表达保留；这个场景的文章一起删除。
 - 批量写入（JLPT 加入、批量补中文、恢复备份、批量粘贴）都在单个事务里完成；前三种还会记下撤销信息。
 - JLPT 撤销不会删除已经复习过、或之后又修改过的条目。
 
 ## 备份（v2）
 
 ```json
-{ "format": "kotoba-os", "version": 2, "exportedAt": "…", "scenes": [], "entries": [], "reviewLog": [] }
+{ "format": "kotoba-os", "version": 2, "exportedAt": "…", "scenes": [], "entries": [], "reviewLog": [], "stories": [] }
 ```
 
+- `stories` 可以没有，较早的备份照常恢复。GitHub 同步文件把 `stories` 放在 `backup` 外面，还没更新的旧设备会忽略它，不影响同步；旧设备写回时丢掉的文章由新设备重新写上。
 - 恢复流程：
   1. 校验结构、重复 ID，以及指向不存在条目的复习记录。
   2. 预览：新增 / 相同 / 备份较新 / 本机较新。
@@ -71,7 +75,7 @@ GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStor
 ```json
 { "format": "kotoba-os-sync", "version": 1, "savedAt": "…",
   "backup": { "format": "kotoba-os", "version": 2, … },
-  "deleted": { "scenes": { "id": "删除时间" }, "entries": {}, "reviewLog": {} } }
+  "deleted": { "scenes": { "id": "删除时间" }, "entries": {}, "reviewLog": {}, "stories": {} } }
 ```
 
 - `backup` 就是备份 v2，读取时同样校验。`deleted` 是删除记录（tombstone）。

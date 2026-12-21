@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draftPrompt, extractJson, fillNote, mainExample, matchByText, mergeFill, parseDraftReply } from '../src/data/chat-ai'
+import { draftPrompt, extractJson, fillNote, mainExample, matchByText, mergeFill, noteLines, parseDraftReply } from '../src/data/chat-ai'
 import { emptyForm } from '../src/data/entries'
 import type { Scene } from '../src/data/schema'
 
@@ -13,7 +13,7 @@ describe('AI 聊天补全', () => {
     expect(prompt).toContain('可选场景：会议、邮件・文书')
     expect(prompt).toContain('{"items":[')
     expect(draftPrompt(Array.from({ length: 40 }, (_, i) => ({ text: '語' + i })), [])).not.toContain('31. ')
-    for (const field of ['pos', 'jlpt', 'jlptPoint', 'examples', '不要写英文']) expect(prompt).toContain(field)
+    for (const field of ['pos', 'jlpt', 'jlptPoint', 'examples', 'sceneLine', '不要写英文']) expect(prompt).toContain(field)
   })
 
   it('能从代码块、前后带说明文字或直接数组的回复中取出 JSON', () => {
@@ -58,6 +58,10 @@ describe('AI 聊天补全', () => {
     expect(merged).toMatchObject({ example: '計画を見直す。', exampleMeaning: '重新审视计划。' })
     expect(merged.note.split('\n')[0]).toBe('JLPT N2 · 动词')
     expect(merged.note).toContain('例：彼を見直した。')
+    // 场景句是以后写文章的素材，写进备注的一行，可以再读出来。
+    const note = fillNote({ ...fill, sceneLine: { ja: 'この見積もり、もう一度見直してもらえますか。', zh: '这份报价能再看一遍吗？' } }, '計画を見直す。')
+    expect(note.split('\n').at(-1)).toBe('场景句：この見積もり、もう一度見直してもらえますか。（这份报价能再看一遍吗？）')
+    expect(noteLines(note, '场景句')).toEqual([{ ja: 'この見積もり、もう一度見直してもらえますか。', zh: '这份报价能再看一遍吗？' }])
     // 再填一次不会重复追加。
     expect(mergeFill(merged, fill, [], false).note).toBe(merged.note)
   })

@@ -1,5 +1,6 @@
 // 场景读物：把一个场景里收录的每条表达配上现成的例句。只用词条里保存的例句和随应用发布的离线词典，
 // 不生成新句子；查不到就明说没有。来源和许可见 docs/DICTIONARY.md。
+import { noteLines } from './chat-ai'
 import { sameText } from './entries'
 import { lookupTatoeba } from './jlpt'
 import { lookupDeck } from './jlpt-deck'
@@ -8,7 +9,7 @@ import type { Entry } from './schema'
 import { normalized } from './search-keys'
 
 export type Passage = { ja: string; zh: string; source: string }
-type Word = Pick<Entry, 'id' | 'text' | 'reading' | 'kind' | 'example' | 'exampleMeaning' | 'meaning'>
+type Word = Pick<Entry, 'id' | 'text' | 'reading' | 'kind' | 'example' | 'exampleMeaning' | 'meaning' | 'note'>
 
 const kana = /[\p{Script=Hiragana}\p{Script=Katakana}ー]/u
 const kanji = /\p{Script=Han}/u
@@ -65,17 +66,22 @@ async function dictionaryPassages(text: string, reading: string): Promise<Passag
   return found
 }
 
-/** 一条表达的读物内容：自己词条里的例句在前，再用离线词典补到两句。词典打不开时抛出错误。 */
+/** 一条表达的读物内容，最多三句：词条里的例句、AI 补全时准备的场景句，再用离线词典和备注里的例句补上。词典打不开时抛出错误。 */
 export async function passagesFor(entry: Word): Promise<Passage[]> {
   if (entry.kind === 'sentence') return [{ ja: entry.text, zh: entry.meaning, source: '收录的句子' }]
   const own: Passage[] = entry.example.trim() && !sameText(entry.example, entry.text)
     ? [{ ja: entry.example.trim(), zh: entry.exampleMeaning.trim(), source: '词条例句' }] : []
+  for (const item of noteLines(entry.note, '场景句').slice(0, 1)) {
+    if (!own.some(mine => sameText(mine.ja, item.ja))) own.push({ ...item, source: 'AI 补全的场景句' })
+  }
   let extra = await dictionaryPassages(entry.text, entry.reading)
   // お会計 查不到时，用「会計」的例句里真的写作「お会計」的。
   const plain = entry.text.replace(/^[おご御]/u, '')
   if (plain !== entry.text && !pickPassages(entry.text, extra, 1).length) extra = await dictionaryPassages(plain, '')
   const rest = pickPassages(entry.text, extra, 2).filter(item => !own.some(mine => sameText(mine.ja, item.ja)))
-  return [...own, ...rest].slice(0, 2)
+  const notes = noteLines(entry.note, '例').map(item => ({ ...item, source: '词条备注' }))
+    .filter(item => ![...own, ...rest].some(mine => sameText(mine.ja, item.ja)))
+  return [...own, ...rest, ...notes].slice(0, 3)
 }
 
 export type Part = { text: string; entryId?: string }

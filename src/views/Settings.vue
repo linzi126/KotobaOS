@@ -325,6 +325,7 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
         <li>场景：新增 {{ preview.scenes.add }}，更新 {{ preview.scenes.newer }}，相同 {{ preview.scenes.same }}</li>
         <li>表达：新增 {{ preview.entries.add }}，更新 {{ preview.entries.newer }}，本机较新保留 {{ preview.entries.older }}，相同 {{ preview.entries.same }}</li>
         <li>复习记录：新增 {{ preview.reviewLog.add }}</li>
+        <li>场景文章：新增 {{ preview.stories.add }}，更新 {{ preview.stories.newer }}</li>
       </ul>
       <p class="hint">不会删除本机已有的任何内容。</p>
       <div class="actions"><button type="button" class="primary" @click="confirmRestore">确认恢复</button><button type="button" class="ghost" @click="pending = undefined; preview = undefined">取消</button></div>
