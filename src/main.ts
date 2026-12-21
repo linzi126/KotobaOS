@@ -21,6 +21,7 @@ const router = createRouter({
     { path: '/library', component: () => import('./views/Library.vue') },
     { path: '/jlpt', component: () => import('./views/Jlpt.vue') },
     { path: '/scene/:id', component: () => import('./views/SceneView.vue') },
+    { path: '/read/:id?', component: () => import('./views/Reader.vue') },
     { path: '/drill/:id', component: () => import('./views/Drill.vue') },
     { path: '/entry/:id', component: () => import('./views/EntryView.vue') },
     { path: '/scenes', component: () => import('./views/Scenes.vue') },

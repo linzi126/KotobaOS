@@ -11,6 +11,11 @@ const loaded = new Map<number, Promise<Record<string, Row[]>>>()
 export async function lookupJlpt(text: string): Promise<JlptEntry | undefined> {
   const word = await lookupDeck(text).catch(() => undefined)
   if (word) return { reading: word.reading, meaning: word.meaning, level: word.level, example: word.example, exampleMeaning: word.exampleMeaning, checked: true, note: deckNote(word) }
+  return lookupTatoeba(text)
+}
+
+/** 只查 JLPT 中文词典，例句来自 Tatoeba。 */
+export async function lookupTatoeba(text: string): Promise<JlptEntry | undefined> {
   const key = normalized(text)
   if (!key || key.length > 30) return undefined
   const bucket = dictionaryBucket(key)
