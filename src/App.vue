@@ -16,7 +16,7 @@
       </RouterLink>
     </header>
     <main id="main" ref="main" tabindex="-1">
-      <PwaUpdate /><UpdateNotice />
+      <PwaUpdate /><UpdateNotice /><SyncPrompt />
       <p v-if="loadError" class="notice error" role="alert">{{ loadError }}</p>
       <RouterView :key="route.path" />
     </main>
@@ -28,6 +28,7 @@ import { computed, ref, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon, { type IconName } from './components/AppIcon.vue'
 import PwaUpdate from './components/PwaUpdate.vue'
+import SyncPrompt from './components/SyncPrompt.vue'
 import UpdateNotice from './components/UpdateNotice.vue'
 import { isDue } from './data/srs'
 import { entries, loadError, now } from './store'

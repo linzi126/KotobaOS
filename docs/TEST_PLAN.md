@@ -28,9 +28,8 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/stories.test.ts` | 场景文章：提示词素材、回复核对、改写与分篇、撤销、备份、同步（含旧版设备）、v7 升级 v8 |
 | `tests/reader.test.ts`、`tests/e2e/reader.spec.ts` | 场景读物：用随应用发布的词典取例句、过滤杂质、读音不同不混用、变形高亮；新收录自动加入、隐藏中文、断网可读、手机宽度 |
 | `tests/e2e/core.spec.ts` | 场景地图（有收录 / 全部切换）、收录、草稿、复习、演练、自动整理、AI 聊天补全（含一键粘贴替换回复）、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联、首页「今天」入口 |
-| `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：收录、拉取、删除、停止同步 |
+| `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：填错令牌、连接、扫码链接、提示上传和更新、稍后、直接同步、令牌失效后重连、断开 |
 | `tests/repository-sync-service.test.mjs` | 通过模拟 GitHub 测试项目同步服务的账号限制、OAuth 回调、令牌续期、冲突和会话撤销 |
-| `tests/e2e/project-sync.spec.ts` | 连接服务的流程，含公开确认、固定路径、跨设备合并和停止同步。用替身模拟授权服务 |
 | `tests/e2e/pwa-*.spec.ts`、`app-update.spec.ts` | Service Worker 更新、旧版接管、离线、更新说明 |
 
 外部服务在测试中均被替换：Google 朗读请求被拦截并检查不带来源页；Web Speech 用测试替身。

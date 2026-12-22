@@ -1,70 +1,137 @@
-// 自动同步：打开应用时、改动后 15 秒、每 5 分钟、切到后台时各同步一次。只在设置里开启了 GitHub 同步时运行。
-import { reactive, watch } from 'vue'
-import { loadSyncConfig, syncNow, type SyncResult } from './data/sync'
-import { entries, scenes } from './store'
+// GitHub 同步的时机：打开应用、回到应用、联网时检查 GitHub 有没有更新；本机数据变化后检查有没有没上传的。
+// 有变化先提示，用户点了才同步；在设置里选了「不再提示」就直接同步。
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { checkRemote, lastSyncAt, loadSyncConfig, localChanges, saveSyncConfig, syncNow, SyncError, type LocalChanges, type RemoteChanges, type SyncConfig, type SyncResult } from './data/sync'
+import { entries, scenes, stories } from './store'
 
-export const syncStatus = reactive({ state: 'off' as 'off' | 'idle' | 'syncing' | 'error', message: '', at: '' })
+export const syncConfig = shallowRef<SyncConfig | undefined>(loadSyncConfig())
+export const syncStatus = reactive({ state: 'idle' as 'idle' | 'syncing' | 'error', message: '', at: '', expired: false })
+const remote = shallowRef<RemoteChanges>()
+const local = shallowRef<LocalChanges>()
+const dismissed = reactive({ remote: '', local: '', expired: false })
 
-let running: Promise<void> | undefined
-let again = false
-let timer: number | undefined
-let started = false
+const counts = (item: { added: number; updated: number; removed: number }) =>
+  [item.added && `新增 ${item.added}`, item.updated && `更新 ${item.updated}`, item.removed && `删除 ${item.removed}`].filter(Boolean).join('，')
 
-export async function waitForSync() {
-  clearTimeout(timer)
-  await running
+export const syncPrompt = computed(() => {
+  if (!syncConfig.value) return undefined
+  if (syncStatus.expired) return dismissed.expired ? undefined : { title: 'GitHub 令牌已失效', text: '换一个新令牌就能继续同步，本机数据不受影响。', action: '', expired: true }
+  if (syncConfig.value.silent) return undefined
+  const down = remote.value && remote.value.sha !== dismissed.remote ? remote.value : undefined
+  const up = local.value && local.value.key !== dismissed.local ? local.value : undefined
+  const mine = local.value ? (local.value.entries ? `这台手机有 ${local.value.entries} 条改动还没上传` : '这台手机有改动还没上传') : ''
+  if (down) return { title: 'GitHub 上有新数据', text: counts(down) + '。' + (mine ? mine + '，会一起合并。' : '更新到这台手机？'), action: '更新', expired: false }
+  if (up) return { title: '要上传到 GitHub 吗？', text: mine + '。', action: '上传', expired: false }
+  return undefined
+})
+export function dismissPrompt() {
+  dismissed.remote = remote.value?.sha ?? ''
+  dismissed.local = local.value?.key ?? ''
+  dismissed.expired = syncStatus.expired
 }
 
 function describe(result: SyncResult) {
-  const pulled = [result.added && `新增 ${result.added}`, result.updated && `更新 ${result.updated}`, result.removed && `删除 ${result.removed}`].filter(Boolean)
-  return (pulled.length ? '从 GitHub 合并：' + pulled.join('，') + '。' : '') + (result.pushed ? '已保存到 GitHub。' : '已是最新。')
+  const pulled = counts(result)
+  return (pulled ? '从 GitHub 合并：' + pulled + '。' : '') + (result.pushed ? '已保存到 GitHub。' : pulled ? '' : '已是最新。')
+}
+function fail(error: unknown) {
+  syncStatus.state = 'error'
+  syncStatus.message = error instanceof Error ? error.message : '同步失败，请稍后再试。'
+  syncStatus.expired = error instanceof SyncError && error.status === 401
+}
+
+// 检查和同步依次执行，不同时读写。
+let queue: Promise<unknown> = Promise.resolve()
+function enqueue<T>(work: () => Promise<T>): Promise<T> {
+  const next = queue.then(work, work)
+  queue = next.catch(() => undefined)
+  return next
+}
+
+async function sync(config: SyncConfig) {
+  syncStatus.state = 'syncing'
+  const result = await syncNow(config)
+  syncStatus.state = 'idle'
+  syncStatus.expired = false
+  syncStatus.at = new Date().toISOString()
+  syncStatus.message = describe(result)
+  remote.value = undefined
+  local.value = await localChanges(config)
 }
 
 export function runSync(): Promise<void> {
-  const config = loadSyncConfig()
-  if (!config) { syncStatus.state = 'off'; return Promise.resolve() }
-  if (running) { again = true; return running }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    syncStatus.state = 'error'
-    syncStatus.message = '现在没有网络，联网后会自动同步。'
-    return Promise.resolve()
-  }
-  clearTimeout(timer)
-  syncStatus.state = 'syncing'
-  running = syncNow(config).then(result => {
-    syncStatus.state = 'idle'
-    syncStatus.at = new Date().toISOString()
-    syncStatus.message = describe(result)
-  }).catch((error: unknown) => {
-    syncStatus.state = 'error'
-    syncStatus.message = error instanceof Error ? error.message : '同步失败，稍后会自动重试。'
-  }).finally(() => {
-    running = undefined
-    if (again) { again = false; schedule(2000) }
+  return enqueue(async () => {
+    if (!syncConfig.value) return
+    try { await sync(syncConfig.value) } catch (error) { fail(error) }
   })
-  return running
 }
 
-function schedule(delay = 15_000) {
-  clearTimeout(timer)
-  timer = window.setTimeout(() => void runSync(), delay)
+/** 先真正同步成功一次，再记住令牌：填错的令牌不会留在本机。 */
+export function connectSync(config: SyncConfig): Promise<void> {
+  return enqueue(async () => {
+    try {
+      const next = { ...config, silent: syncConfig.value?.silent }
+      await sync(next)
+      syncConfig.value = saveSyncConfig(next)
+    } catch (error) {
+      syncStatus.state = 'idle'
+      syncStatus.message = ''
+      throw error
+    }
+  })
+}
+export function disconnectSync(): Promise<void> {
+  return enqueue(async () => {
+    syncConfig.value = undefined
+    remote.value = undefined
+    local.value = undefined
+    Object.assign(syncStatus, { state: 'idle', message: '', at: '', expired: false })
+  })
+}
+export function setSilentSync(silent: boolean) {
+  if (!syncConfig.value) return
+  syncConfig.value = saveSyncConfig({ ...syncConfig.value, silent })
+  if (silent) void runSync()
 }
 
-/** 启动自动同步（重复调用无效）。没有开启同步时什么也不做。 */
+const lastCheck = ref(0)
+function check(withRemote: boolean): Promise<void> {
+  return enqueue(async () => {
+    const config = syncConfig.value
+    if (!config) return
+    local.value = await localChanges(config)
+    if (withRemote && navigator.onLine !== false) {
+      lastCheck.value = Date.now()
+      try {
+        remote.value = await checkRemote(config)
+        if (syncStatus.expired) Object.assign(syncStatus, { state: 'idle', message: '', expired: false })
+      } catch (error) {
+        // 临时的网络问题下次再查，不打扰；令牌失效要告诉用户。
+        if (error instanceof SyncError && error.status === 401) fail(error)
+        return
+      }
+    }
+    if (config.silent && navigator.onLine !== false && (remote.value || local.value)) {
+      try { await sync(config) } catch (error) { fail(error) }
+    }
+  })
+}
+
+let started = false
+/** 启动检查（重复调用无效）。没有连接 GitHub 时什么也不做。 */
 export function startAutoSync() {
-  const config = loadSyncConfig()
-  syncStatus.state = config ? 'idle' : 'off'
-  if (!config?.auto || started) return
+  if (started) return
   started = true
-  void runSync()
-  let first = true
-  watch([entries, scenes], () => {
-    if (first) { first = false; return }
-    // 同步自己写入的改动不再触发同步。
-    if (!running && loadSyncConfig()?.auto) schedule()
+  if (syncConfig.value) void lastSyncAt().then(at => { syncStatus.at ||= at ?? '' })
+  void check(true)
+  let timer: number | undefined
+  watch([entries, scenes, stories], () => {
+    if (!syncConfig.value) return
+    clearTimeout(timer)
+    timer = window.setTimeout(() => void check(false), 2500)
   })
-  window.setInterval(() => { if (document.visibilityState === 'visible' && loadSyncConfig()?.auto) void runSync() }, 5 * 60_000)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && timer !== undefined && loadSyncConfig()?.auto) void runSync()
-  })
+  const recheck = () => { if (document.visibilityState === 'visible' && Date.now() - lastCheck.value > 30_000) void check(true) }
+  document.addEventListener('visibilitychange', recheck)
+  window.addEventListener('online', recheck)
+  window.setInterval(() => { if (Date.now() - lastCheck.value > 5 * 60_000) recheck() }, 60_000)
 }
