@@ -144,7 +144,7 @@ if (typeof route.query.github_login === 'string' || typeof route.query.github_er
   const reasons: Record<string, string> = {
     account: '请用 linzi126 的 GitHub 账号登录。',
     cancelled: '已取消 GitHub 授权。',
-    repo: '请在 GitHub 给益語 App 授予 KotobaOS 仓库的内容读写权限。',
+    repo: '请在 GitHub 给同步用的 GitHub App 授予 KotobaOS 仓库的内容读写权限。',
   }
   onMounted(async () => {
     await router.replace({ path: '/settings', query: {} })
@@ -250,6 +250,33 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
 <template>
   <header class="page-head"><h1>设置</h1></header>
 
+  <section id="backup" class="card" aria-labelledby="backup-title">
+    <h2 id="backup-title">备份与恢复</h2>
+    <p class="hint">本机词库保存在浏览器中。换手机、清理浏览器之前可以导出备份。上次备份：{{ preferences.backupAt ? formatTime(preferences.backupAt) : '从未备份' }}。</p>
+    <label class="field"><span class="label">备份口令（可选，至少 12 个字符；恢复加密备份时也填在这里）</span><input v-model="password" type="password" autocomplete="new-password"></label>
+    <div class="actions">
+      <button type="button" class="primary" @click="download">下载备份</button>
+      <label class="button ghost file-button">从备份恢复…<input type="file" accept="application/json,.json" @change="chooseFile"></label>
+      <button type="button" class="ghost" @click="undoRestore">撤销上次恢复</button>
+    </div>
+    <div v-if="preview && pending" class="notice">
+      <p>{{ pending.legacy ? '这是旧版备份，会转换成新版格式。' : '' }}将要合并：</p>
+      <ul class="plain-list">
+        <li>场景：新增 {{ preview.scenes.add }}，更新 {{ preview.scenes.newer }}，相同 {{ preview.scenes.same }}</li>
+        <li>表达：新增 {{ preview.entries.add }}，更新 {{ preview.entries.newer }}，本机较新保留 {{ preview.entries.older }}，相同 {{ preview.entries.same }}</li>
+        <li>复习记录：新增 {{ preview.reviewLog.add }}</li>
+        <li>场景文章：新增 {{ preview.stories.add }}，更新 {{ preview.stories.newer }}</li>
+      </ul>
+      <p class="hint">不会删除本机已有的任何内容。</p>
+      <div class="actions"><button type="button" class="primary" @click="confirmRestore">确认恢复</button><button type="button" class="ghost" @click="pending = undefined; preview = undefined">取消</button></div>
+    </div>
+    <p v-if="backupMessage" role="status" class="hint">{{ backupMessage }}</p>
+    <p class="hint">
+      浏览器持久存储：{{ persisted === undefined ? '不支持' : persisted ? '已开启（浏览器不会自动清理数据）' : '未开启' }}
+      <button v-if="persisted === false" type="button" class="link" @click="requestPersist">申请开启</button>
+    </p>
+  </section>
+
   <section class="card" aria-labelledby="look-title">
     <h2 id="look-title">外观</h2>
     <p class="hint">按设备当地时间，07:00 切换浅色，19:00 切换深色。手动选择后保持固定。</p>
@@ -316,33 +343,6 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
       <div v-if="batch.length" class="actions"><button type="button" class="primary" @click="applyBatch">写入选中的 {{ batch.filter(item => item.selected).length }} 条</button></div>
       <p v-if="batchMessage" class="hint" role="status">{{ batchMessage }}</p>
     </div>
-  </section>
-
-  <section id="backup" class="card" aria-labelledby="backup-title">
-    <h2 id="backup-title">备份与恢复</h2>
-    <p class="hint">本机词库保存在浏览器中。换手机、清理浏览器之前可以导出备份。上次备份：{{ preferences.backupAt ? formatTime(preferences.backupAt) : '从未备份' }}。</p>
-    <label class="field"><span class="label">备份口令（可选，至少 12 个字符；恢复加密备份时也填在这里）</span><input v-model="password" type="password" autocomplete="new-password"></label>
-    <div class="actions">
-      <button type="button" class="primary" @click="download">下载备份</button>
-      <label class="button ghost file-button">从备份恢复…<input type="file" accept="application/json,.json" @change="chooseFile"></label>
-      <button type="button" class="ghost" @click="undoRestore">撤销上次恢复</button>
-    </div>
-    <div v-if="preview && pending" class="notice">
-      <p>{{ pending.legacy ? '这是旧版备份，会转换成新版格式。' : '' }}将要合并：</p>
-      <ul class="plain-list">
-        <li>场景：新增 {{ preview.scenes.add }}，更新 {{ preview.scenes.newer }}，相同 {{ preview.scenes.same }}</li>
-        <li>表达：新增 {{ preview.entries.add }}，更新 {{ preview.entries.newer }}，本机较新保留 {{ preview.entries.older }}，相同 {{ preview.entries.same }}</li>
-        <li>复习记录：新增 {{ preview.reviewLog.add }}</li>
-        <li>场景文章：新增 {{ preview.stories.add }}，更新 {{ preview.stories.newer }}</li>
-      </ul>
-      <p class="hint">不会删除本机已有的任何内容。</p>
-      <div class="actions"><button type="button" class="primary" @click="confirmRestore">确认恢复</button><button type="button" class="ghost" @click="pending = undefined; preview = undefined">取消</button></div>
-    </div>
-    <p v-if="backupMessage" role="status" class="hint">{{ backupMessage }}</p>
-    <p class="hint">
-      浏览器持久存储：{{ persisted === undefined ? '不支持' : persisted ? '已开启（浏览器不会自动清理数据）' : '未开启' }}
-      <button v-if="persisted === false" type="button" class="link" @click="requestPersist">申请开启</button>
-    </p>
   </section>
 
   <section id="sync" class="card" aria-labelledby="sync-title">

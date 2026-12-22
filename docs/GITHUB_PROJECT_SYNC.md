@@ -6,7 +6,7 @@ JSON 覆盖场景、表达、学习记录和同步删除标记。项目和提交
 
 ## 启用正式服务
 
-1. 使用 `linzi126` 的 GitHub 账号在 GitHub Apps 创建应用，设置 Homepage URL 为益語，并将 Callback URL 设为授权服务的 HTTPS 根地址加 `/auth/callback`。
+1. 使用 `linzi126` 的 GitHub 账号在 GitHub Apps 创建应用，设置 Homepage URL 为ことば帖，并将 Callback URL 设为授权服务的 HTTPS 根地址加 `/auth/callback`。
 2. Repository permissions 将 Contents 设为 **Read and write**，Metadata 保留只读。启用用户访问令牌过期。可关闭 Webhook。将 GitHub App 安装到且只选择 `linzi126/KotobaOS`。
 3. 在一个长期可访问的 HTTPS 地址部署 Node.js 24 服务。用持久磁盘放 SQLite，并以单个服务实例运行 `npm run serve:sync`。运行依赖用 `npm ci --omit=dev` 安装。健康检查路径为 `/healthz`。
 4. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Variables** 设置公开变量 `GITHUB_SYNC_URL` 为服务的 HTTPS 根地址，重新运行 Pages 发布。

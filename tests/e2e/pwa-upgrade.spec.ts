@@ -11,11 +11,11 @@ const types: Record<string, string> = {
   '.webmanifest': 'application/manifest+json', '.png': 'image/png',
 }
 
-test('益語的安装名称和图标可离线读取', async ({ page, context }) => {
+test('ことば帖的安装名称和图标可离线读取', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  await expect(page).toHaveTitle('益語')
-  await expect(page.getByRole('link', { name: /益語/ })).toBeVisible()
+  await expect(page).toHaveTitle('ことば帖')
+  await expect(page.getByRole('link', { name: /ことば帖/ })).toBeVisible()
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
   await context.setOffline(true)
@@ -35,7 +35,7 @@ test('益語的安装名称和图标可离线读取', async ({ page, context }) 
     return { name: manifest.short_name, start: manifest.start_url, purposes: manifest.icons.map(icon => icon.purpose || 'any'), sizes }
   })
   expect(assets).toEqual({
-    name: '益語', start: './', purposes: ['any', 'any', 'maskable'],
+    name: 'ことば帖', start: './', purposes: ['any', 'any', 'maskable'],
     sizes: [[192, 192], [512, 512], [512, 512], [180, 180]],
   })
 })
