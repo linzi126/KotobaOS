@@ -70,7 +70,7 @@ GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStor
 
 ## GitHub 同步文件
 
-设置里开启「GitHub 同步」后，词库保存为仓库里的一个 JSON 文件（默认 `kotoba-sync.json`），用 GitHub Contents API 读写，每次写入是一次提交，历史版本都在仓库里。
+设置里连接「GitHub 同步」后，词库保存为私有仓库 `linzi126/zhanggao-data` 里的 `kotoba-sync.json`（写在 `src/data/sync.ts`，令牌不能写进代码），用 GitHub Contents API 读写，每次写入是一次提交，历史版本都在仓库里。
 
 ```json
 { "format": "kotoba-os-sync", "version": 1, "savedAt": "…",
@@ -84,5 +84,6 @@ GitHub 同步的仓库、分支、文件路径和访问令牌只存在 localStor
   2. GitHub 上的文件比上次同步时新，就合并进本机（一个事务）：本机没有的加入；同一条取 `updatedAt` 较新的；别的设备删除、且本机之后没再改过的删除。改动存进 `sync-undo`。
   3. 本机内容和 GitHub 上的不同时才写回（带上 sha；别的设备刚好也写了，返回 409，就从第 1 步重来，最多 3 次）。
 - 删除之后在另一台设备上又改过的记录，以改过的为准，删除记录随之清除。
-- 自动同步（`src/sync-runner.ts`）：打开应用时、改动后 15 秒、每 5 分钟（页面可见时）、切到后台时。
+- 同步时机（`src/sync-runner.ts`）：打开或回到应用、联网、每 5 分钟（页面可见时）检查 GitHub；本机数据变化 2.5 秒后检查有没有没上传的。有变化先提示，点了才同步；选了「不再提示」就直接同步。
+- 设备第一次同步时，没动过的默认场景让位给 GitHub 上的数据。
 - 测试：`tests/sync.test.ts`、`tests/e2e/sync.spec.ts`（拦截 api.github.com 的假 GitHub）。

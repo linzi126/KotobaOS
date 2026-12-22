@@ -2,10 +2,11 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, deleteEntry, patchEntry, type EntryInput } from '../src/data/entries'
-import { bindOldSyncState, parseSyncCode, syncLink, syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
+import { ensureDefaultScenes } from '../src/data/scenes'
+import { bindOldSyncState, checkRemote, configFromInput, localChanges, parseSyncCode, syncRepo, syncLink, syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
 
 const base: EntryInput = { text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source: '', sceneIds: [] }
-const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'kotoba-sync.json', token: 'github_pat_test', auto: true }
+const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'kotoba-sync.json', token: 'github_pat_test' }
 const wait = () => new Promise(resolve => setTimeout(resolve, 5))
 
 /** 只实现 Contents API 读写的假 GitHub：写入时 sha 不对就返回 409。 */
@@ -151,7 +152,56 @@ describe('GitHub 同步', () => {
   })
 })
 
+describe('有变化时提示', () => {
+  it('没上传的改动按表达条数统计，同步后清零；只检查不写本机', async () => {
+    const github = fakeGitHub()
+    expect(await localChanges(config, laptop)).toMatchObject({ entries: 0 })
+    const saved = await addEntry({ ...base, text: '会計' }, phone)
+    expect(await localChanges(config, phone)).toMatchObject({ entries: 1 })
+    await syncNow(config, phone, github.fetcher)
+    expect(await localChanges(config, phone)).toBeUndefined()
+    expect(await checkRemote(config, phone, github.fetcher)).toBeUndefined()
+
+    expect(await checkRemote(config, laptop, github.fetcher)).toEqual({ sha: 'sha-1', added: 1, updated: 0, removed: 0 })
+    expect(await laptop.entries.count()).toBe(0)
+    await syncNow(config, laptop, github.fetcher)
+    expect(await laptop.entries.count()).toBe(1)
+    expect(await localChanges(config, laptop)).toBeUndefined()
+
+    await wait()
+    await deleteEntry(saved.id, phone)
+    expect(await localChanges(config, phone)).toMatchObject({ entries: 1 })
+    await syncNow(config, phone, github.fetcher)
+    expect(await checkRemote(config, laptop, github.fetcher)).toMatchObject({ added: 0, removed: 1 })
+    expect(await laptop.entries.count()).toBe(1)
+  })
+
+  it('新设备第一次同步：自带的默认场景不盖掉改过的场景，删掉的默认场景不会回来', async () => {
+    const github = fakeGitHub()
+    await ensureDefaultScenes(phone, new Date('2026-01-01'))
+    const [first, second] = await phone.scenes.orderBy('id').toArray()
+    await phone.scenes.update(first!.id, { name: '我改过的名字', updatedAt: '2026-02-01T00:00:00.000Z' })
+    await syncNow(config, phone, github.fetcher)
+    await phone.scenes.delete(second!.id)
+    await syncNow(config, phone, github.fetcher, new Date('2026-03-01'))
+
+    await ensureDefaultScenes(laptop, new Date('2026-12-01'))
+    await syncNow(config, laptop, github.fetcher)
+    expect((await laptop.scenes.get(first!.id))?.name).toBe('我改过的名字')
+    expect(await laptop.scenes.get(second!.id)).toBeUndefined()
+    expect(await laptop.scenes.count()).toBe(await phone.scenes.count())
+  })
+})
+
 describe('同步链接', () => {
+  it('连接时可以贴令牌或同步链接，仓库固定；别的仓库和无关文字不接受', () => {
+    const own = configFromInput(' github_pat_abc123456 ')!
+    expect(own).toMatchObject({ repo: syncRepo, path: 'kotoba-sync.json', token: 'github_pat_abc123456' })
+    expect(configFromInput(syncLink(own, 'https://example.com/'))).toMatchObject({ repo: syncRepo, token: own.token })
+    expect(configFromInput(syncLink(config, 'https://example.com/'))).toBeUndefined()
+    expect(configFromInput('hello')).toBeUndefined()
+  })
+
   it('把设置编进 # 后面，另一台设备解析出同样的设置；坏链接返回 undefined', () => {
     const link = syncLink({ ...config, path: '日记/kotoba.json' }, 'https://linzi126.github.io/KotobaOS/#/settings')
     expect(link.startsWith('https://linzi126.github.io/KotobaOS/#/settings?sync=')).toBe(true)
