@@ -404,6 +404,28 @@ p .speak .icon-button { margin-block: -.6rem; }
 .done { text-align: center; padding: 3.5rem 1.5rem; }
 .done .actions { justify-content: center; }
 
+/* —— 听写 —— */
+.practice-tabs { display: flex; gap: 1.4rem; margin: -.4rem 0 1.1rem; }
+.practice-tabs a { color: var(--muted); padding: .55rem 0; border-bottom: 2px solid transparent; text-decoration: none; }
+.practice-tabs a.selected { color: var(--ink); border-color: var(--accent); font-weight: 600; }
+.listen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem 0; }
+.listen .hint { min-height: 1.6em; margin: 0; }
+.listen-tools { display: flex; gap: .6rem; }
+.listen-button, .sound-mark { display: inline-grid; place-items: center; width: 6rem; height: 6rem; padding: 0; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.listen-button .icon, .sound-mark .icon { width: 2.6rem; height: 2.6rem; }
+.listen-button:hover:not(:disabled), .listen-button.sounding { background: var(--accent); color: var(--on-accent); }
+.sound-mark { width: 4.5rem; height: 4.5rem; margin-bottom: 1rem; }
+.sound-mark .icon { width: 2rem; height: 2rem; }
+.dictation-input { font-size: 1.35rem; min-height: 3.2rem; text-align: center; }
+.dictation .next { grid-column: 1 / -1; }
+.dictation .ratings button { min-height: 3.25rem; }
+.dictation-diff { font-size: 1.35rem; color: var(--ink); }
+.dictation-diff .off { color: var(--shu); font-weight: 700; text-decoration: underline; text-underline-offset: .3em; }
+.missed-list { list-style: none; padding: 0; margin: 1rem auto; max-width: 24rem; text-align: left; }
+.missed-list li { display: flex; align-items: center; gap: .7rem; }
+.missed-list li + li { border-top: 1px solid var(--line); }
+.missed-list .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* —— 收录确认卡 —— */
 .draft-head { display: flex; align-items: flex-start; gap: .2rem; }
 .draft-text { font: 600 1.6rem/1.4 var(--mincho); margin: 0; overflow-wrap: anywhere; }

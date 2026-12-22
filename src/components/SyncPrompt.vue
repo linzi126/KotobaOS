@@ -5,7 +5,7 @@ import { dismissPrompt, runSync, syncPrompt, syncStatus } from '../sync-runner'
 
 // 复习、演练和收录时不打断，离开这些页面再提示。设置页自己显示同步状态。
 const route = useRoute()
-const visible = computed(() => syncPrompt.value && !/^\/(review|drill|add|settings)/u.test(route.path))
+const visible = computed(() => syncPrompt.value && !/^\/(review|dictation|drill|add|settings)/u.test(route.path))
 </script>
 
 <template>
