@@ -119,18 +119,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <header class="page-head">
     <div>
-      <h1>{{ only === 'new' ? '学新表达' : only === 'due' ? '复习到期' : '复习' }}<template v-if="scene"> · {{ scene.icon }} {{ scene.name }}</template></h1>
+      <h1>{{ only === 'new' ? '学新表达' : only === 'due' ? '复习到期' : '复习' }}<template v-if="scene"> · {{ scene.name }}</template></h1>
       <p v-if="remaining && current" class="muted small">待复习 {{ remaining.due }} · 新表达 {{ remaining.fresh }} · 本次已完成 {{ done }}</p>
     </div>
-    <button v-if="lastLog" type="button" class="ghost" :disabled="busy" @click="undo">↶ 撤销「{{ lastLog.text }}」</button>
+    <button v-if="lastLog" type="button" class="ghost" :disabled="busy" @click="undo">撤销「{{ lastLog.text }}」</button>
   </header>
 
+  <div v-if="remaining && current" class="review-progress" aria-hidden="true"><i :style="{ width: done / Math.max(1, done + remaining.due + remaining.fresh) * 100 + '%' }"></i></div>
   <p v-if="error" class="notice error" role="alert">{{ error }}</p>
   <p v-if="loading && !current" class="muted">正在准备…</p>
 
   <section v-else-if="!current" class="card done">
-    <h2 v-if="only === 'new'">{{ done ? `完成 ${done} 条，今天的新表达学完了 🎉` : '今天没有要学的新表达' }}</h2>
-    <h2 v-else>{{ done ? `完成 ${done} 条，今天的复习结束了 🎉` : '现在没有需要复习的表达' }}</h2>
+    <h2 v-if="only === 'new'">{{ done ? `完成 ${done} 条，今天的新表达学完了` : '今天没有要学的新表达' }}</h2>
+    <h2 v-else>{{ done ? `完成 ${done} 条，今天的复习结束了` : '现在没有需要复习的表达' }}</h2>
     <p class="muted">新表达每天最多学 {{ preferences.dailyNew }} 条（可在设置中修改）。到期的表达会在合适的时间再出现。</p>
     <div class="actions">
       <RouterLink v-if="only && remaining && (only === 'new' ? remaining.due : remaining.fresh)" class="button primary" :to="{ path: '/review', query: { ...(sceneId ? { scene: sceneId } : {}), only: only === 'new' ? 'due' : 'new' } }">{{ only === 'new' ? `去复习到期的 ${remaining.due} 条` : `去学新表达 ${remaining.fresh} 条` }}</RouterLink>
@@ -144,9 +145,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
       <span class="pill">{{ current.entry.card.state === 0 ? '新表达' : '复习' }}</span>
       <SceneChips :ids="current.entry.sceneIds" />
     </div>
-    <p class="question">{{ questions[current.mode] }}</p>
+    <p v-show="!revealed" class="question">{{ questions[current.mode] }}</p>
 
-    <div class="prompt">
+    <div v-show="!revealed" class="prompt">
       <template v-if="current.mode === 'recognize' || current.mode === 'legacy'">
         <p v-if="preferences.showReading && current.entry.reading && current.entry.reading !== current.entry.text" class="reading" lang="ja">{{ current.entry.reading }}</p>
         <p class="target" lang="ja">{{ current.entry.text }} <SpeakButton :text="current.entry.text" /></p>
@@ -175,7 +176,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     </div>
 
     <div v-else class="answer">
-      <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '✓ 写对了' : '✗ 你写的是：' + answer }}</p>
+      <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '写对了' : '你写的是：' + answer }}</p>
       <p v-if="current.entry.reading && current.entry.reading !== current.entry.text" class="reading" lang="ja">{{ current.entry.reading }}</p>
       <p class="target" lang="ja">{{ current.entry.text }} <SpeakButton ref="speaker" :text="current.entry.text" /></p>
       <p class="meaning">{{ current.entry.meaning || '（还没有中文意思）' }}</p>
@@ -183,7 +184,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <p lang="ja">{{ current.entry.example }} <SpeakButton :text="current.entry.example" label="朗读原句" /></p>
         <p v-if="current.entry.exampleMeaning" class="muted">{{ current.entry.exampleMeaning }}</p>
       </div>
-      <p v-else-if="current.mode === 'cloze'" class="example" lang="ja">{{ current.entry.example }}</p>
+      <div v-else-if="current.mode === 'cloze'" class="example">
+        <p lang="ja">{{ current.entry.example }}</p>
+        <p v-if="current.entry.exampleMeaning" class="muted">{{ current.entry.exampleMeaning }}</p>
+      </div>
       <p v-if="current.entry.note" class="note">{{ current.entry.note }}</p>
       <RouterLink class="small-link" :to="'/entry/' + current.entry.id">编辑这条</RouterLink>
 

@@ -22,6 +22,15 @@ export async function ensureDefaultScenes(database = db, now = new Date()) {
   })
 }
 
+/** 默认场景用一个汉字作标记；还没选过标记的场景取名称首字，用户自己填的标记原样显示。 */
+const marks: Record<string, string> = {
+  '🌤️': '日', '🍜': '食', '💼': '仕', '🗣️': '会', '✉️': '文', '📝': '要', '📐': '設', '💻': '技', '🧪': '試', '🚨': '障', '💬': '話',
+  '🛍️': '買', '🏥': '医', '🏫': '学', '👨‍👩‍👧': '家', '🏦': '銀', '🏛️': '役', '🚃': '駅', '🏠': '住', '⚽': '動', '🎮': '遊', '☕': '談', '📰': '報',
+}
+export function sceneMark(icon: string, name: string) {
+  return !icon || icon === '📁' ? [...name][0] ?? '・' : marks[icon] ?? icon
+}
+
 export async function listScenes(database = db) {
   return (await database.scenes.toArray()).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
 }

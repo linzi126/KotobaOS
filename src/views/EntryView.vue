@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from '../components/AppIcon.vue'
 import RelatedWords from '../components/RelatedWords.vue'
 import { liveQuery } from 'dexie'
 import { computed, onUnmounted, ref, shallowRef } from 'vue'
@@ -72,21 +73,18 @@ async function remove() {
   <template v-if="entry && initial">
     <header class="page-head">
       <div>
-        <p class="kicker"><RouterLink to="/library">词库</RouterLink></p>
-        <h1 lang="ja">{{ entry.text }}</h1>
+        <RouterLink class="back" to="/library"><AppIcon name="back" />词库</RouterLink>
       </div>
-      <button type="button" class="ghost" :aria-pressed="entry.starred" @click="toggleStar">{{ entry.starred ? '★ 已收藏' : '☆ 收藏' }}</button>
+      <div class="actions">
+      <button v-if="!editing" type="button" class="ghost" @click="editing = true; message = ''">编辑</button>
+      <button type="button" class="ghost" :aria-pressed="entry.starred" @click="toggleStar"><AppIcon name="star" :filled="entry.starred" />{{ entry.starred ? '已收藏' : '收藏' }}</button>
+      </div>
     </header>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
 
     <section v-if="!editing" class="card entry-card" aria-label="表达内容">
-      <div class="ec-head">
-        <div class="grow">
-          <p v-if="entry.reading && entry.reading !== entry.text" class="ec-reading" lang="ja">{{ entry.reading }}</p>
-          <p class="ec-text" lang="ja">{{ entry.text }} <SpeakButton :text="entry.text" /></p>
-        </div>
-        <button type="button" class="primary" @click="editing = true; message = ''">编辑</button>
-      </div>
+      <p v-if="entry.reading && entry.reading !== entry.text" class="ec-reading" lang="ja">{{ entry.reading }}</p>
+      <div class="ec-text" lang="ja"><h1>{{ entry.text }}</h1><SpeakButton :text="entry.text" /></div>
       <p class="ec-meaning" :class="{ muted: !entry.meaning }">{{ entry.meaning || '还没有中文意思，点「编辑」补上。' }}</p>
       <div class="ec-tags">
         <span class="chip small">{{ kindLabels[entry.kind] }}</span>
@@ -119,20 +117,22 @@ async function remove() {
       <dl class="facts">
         <div><dt>掌握程度</dt><dd><i :class="'dot m-' + mastery(entry.card)"></i>{{ masteryLabels[mastery(entry.card)] }}</dd></div>
         <div><dt>下次复习</dt><dd>{{ entry.card.state === 0 ? '尚未开始' : time.format(new Date(entry.due)) }}</dd></div>
+      </dl>
+      <details>
+        <summary>详细记录</summary>
+        <dl class="facts">
         <div><dt>记忆稳定性</dt><dd>{{ entry.card.state === 0 ? '—' : entry.card.stability.toFixed(1) + ' 天' }}</dd></div>
         <div><dt>复习 / 遗忘</dt><dd>{{ entry.card.reps }} 次 / {{ entry.card.lapses }} 次</dd></div>
         <div><dt>收录时间</dt><dd>{{ time.format(new Date(entry.createdAt)) }}</dd></div>
-      </dl>
-      <details v-if="history.length">
-        <summary>复习记录（{{ history.length }}）</summary>
-        <ul class="plain-list">
+        </dl>
+        <ul v-if="history.length" class="plain-list" aria-label="复习记录">
           <li v-for="log in history" :key="log.id">{{ time.format(new Date(log.createdAt)) }} · {{ modeLabels[log.mode] }} · {{ ratingLabel(log.rating) }}</li>
         </ul>
       </details>
     </section>
 
-    <section class="card danger-zone" aria-labelledby="danger-title">
-      <h2 id="danger-title">其他操作</h2>
+    <section class="entry-more" aria-labelledby="danger-title">
+      <h3 id="danger-title">其他操作</h3>
       <div class="actions">
         <button v-if="!confirmReset" type="button" class="ghost" @click="confirmReset = true">重新开始学习</button>
         <template v-else>

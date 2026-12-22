@@ -176,10 +176,8 @@ async function saveManual(value: FormValue) {
           <button type="submit" class="primary" :disabled="preparing || !raw.trim()">
             {{ preparing ? `正在整理 ${progress.done}/${progress.total}…` : '整理' }}
           </button>
-          <span class="hint grow">
-离线推测读音、类型和场景，并从 JLPT 词典带出中文意思和例句。查不到的，在下面复制提示词交给 AI 聊天补全。
-          </span>
         </div>
+        <p class="hint">自动补读音、类型、场景、中文意思和例句。查不到的，可以再交给 AI 聊天补全。</p>
       </form>
     </section>
 

@@ -70,7 +70,7 @@ async function saveUnknown() {
 <template>
   <header class="page-head">
     <div>
-      <p class="kicker"><RouterLink :to="'/scene/' + id">{{ scene?.icon }} {{ scene?.name ?? '场景' }}</RouterLink></p>
+      <p class="kicker"><RouterLink :to="'/scene/' + id">{{ scene?.name ?? '场景' }}</RouterLink></p>
       <h1>场景演练</h1>
     </div>
     <span v-if="started && !finished" class="muted">{{ index + 1 }} / {{ queue.length }}</span>
@@ -106,8 +106,8 @@ async function saveUnknown() {
   </section>
 
   <section v-else-if="current" class="card review-card">
-    <p class="question">{{ direction === 'produce' ? `在${scene?.name ?? '这个场景'}里，你会怎么说？` : '这是什么意思？' }}</p>
-    <div class="prompt">
+    <p v-show="!revealed" class="question">{{ direction === 'produce' ? `在${scene?.name ?? '这个场景'}里，你会怎么说？` : '这是什么意思？' }}</p>
+    <div v-show="!revealed" class="prompt">
       <p v-if="direction === 'produce'" class="target zh">{{ current.meaning }}</p>
       <p v-else class="target" lang="ja">{{ current.text }} <SpeakButton :text="current.text" /></p>
     </div>
@@ -117,7 +117,7 @@ async function saveUnknown() {
     </label>
     <div v-if="!revealed" class="actions"><button type="button" class="primary wide" @click="revealed = true">看答案</button></div>
     <div v-else class="answer">
-      <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '✓ 写对了' : '✗ 你写的是：' + answer }}</p>
+      <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '写对了' : '你写的是：' + answer }}</p>
       <p v-if="current.reading && current.reading !== current.text" class="reading" lang="ja">{{ current.reading }}</p>
       <p class="target" lang="ja">{{ current.text }} <SpeakButton :text="current.text" /></p>
       <p class="meaning">{{ current.meaning }}</p>

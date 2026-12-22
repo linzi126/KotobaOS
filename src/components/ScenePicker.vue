@@ -15,7 +15,7 @@ function toggle(id: string) {
     <div v-for="group in groups" :key="group.name" class="picker-group">
       <span class="picker-label">{{ group.name }}</span>
       <button v-for="scene in group.scenes" :key="scene.id" type="button" class="chip" :class="{ on: model.includes(scene.id) }"
-        :aria-pressed="model.includes(scene.id)" @click="toggle(scene.id)">{{ scene.icon }} {{ scene.name }}</button>
+        :aria-pressed="model.includes(scene.id)" @click="toggle(scene.id)">{{ scene.name }}</button>
     </div>
     <RouterLink class="small-link" to="/scenes">管理场景</RouterLink>
   </div>

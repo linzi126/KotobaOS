@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import SceneMark from '../components/SceneMark.vue'
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
-import { deleteScene, groupScenes, saveScene } from '../data/scenes'
+import { sceneMark, deleteScene, groupScenes, saveScene } from '../data/scenes'
 import { scenes, stats } from '../store'
 
 const route = useRoute()
 const groups = computed(() => groupScenes(scenes.value))
 const groupNames = computed(() => [...new Set(scenes.value.map(scene => scene.group))])
-const blank = () => ({ id: '', name: '', icon: '📁', group: groupNames.value[0] ?? '生活', note: '' })
+const blank = () => ({ id: '', name: '', icon: '', group: groupNames.value[0] ?? '生活', note: '' })
 const form = reactive(blank())
 const message = ref('')
 const confirming = ref('')
@@ -17,13 +18,13 @@ const editor = ref<HTMLElement>()
 function edit(id: string) {
   const scene = scenes.value.find(item => item.id === id)
   if (!scene) return
-  Object.assign(form, { id: scene.id, name: scene.name, icon: scene.icon, group: scene.group, note: scene.note })
+  Object.assign(form, { id: scene.id, name: scene.name, icon: scene.icon === '📁' ? '' : sceneMark(scene.icon, scene.name), group: scene.group, note: scene.note })
   message.value = ''
   editor.value?.scrollIntoView({ behavior: 'smooth' })
 }
 if (typeof route.query.edit === 'string') {
   const target = route.query.edit
-  void db.scenes.get(target).then(scene => { if (scene) Object.assign(form, { id: scene.id, name: scene.name, icon: scene.icon, group: scene.group, note: scene.note }) })
+  void db.scenes.get(target).then(scene => { if (scene) Object.assign(form, { id: scene.id, name: scene.name, icon: scene.icon === '📁' ? '' : sceneMark(scene.icon, scene.name), group: scene.group, note: scene.note }) })
 }
 
 async function submit() {
@@ -67,7 +68,7 @@ async function move(id: string, step: number) {
     <h2>{{ form.id ? '编辑场景' : '新建场景' }}</h2>
     <form class="entry-form" @submit.prevent="submit">
       <div class="inline-fields">
-        <label class="field icon-field"><span class="label">图标</span><input v-model="form.icon" maxlength="8" aria-label="图标（emoji）"></label>
+        <label class="field icon-field"><span class="label">标记</span><input v-model="form.icon" maxlength="8" aria-label="标记（一个字，可留空）" :placeholder="[...form.name][0]"></label>
         <label class="field grow"><span class="label">名称</span><input v-model="form.name" maxlength="40" required placeholder="例如：美容院、健身房、客户拜访"></label>
       </div>
       <label class="field">
@@ -88,7 +89,7 @@ async function move(id: string, step: number) {
     <h2>{{ group.name }}</h2>
     <ul class="scene-admin">
       <li v-for="scene in group.scenes" :key="scene.id">
-        <span class="grow">{{ scene.icon }} {{ scene.name }} <span class="muted small">{{ stats.get(scene.id)?.total ?? 0 }} 条</span></span>
+        <span class="grow"><SceneMark :icon="scene.icon" :name="scene.name" size="sm" />{{ scene.name }} <span class="muted small">{{ stats.get(scene.id)?.total ?? 0 }} 条</span></span>
         <button type="button" class="icon-button" aria-label="上移" @click="move(scene.id, -1)">↑</button>
         <button type="button" class="icon-button" aria-label="下移" @click="move(scene.id, 1)">↓</button>
         <button type="button" class="ghost small" @click="edit(scene.id)">编辑</button>

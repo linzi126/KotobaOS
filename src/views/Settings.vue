@@ -250,6 +250,14 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
 <template>
   <header class="page-head"><h1>设置</h1></header>
 
+  <section class="card" aria-labelledby="look-title">
+    <h2 id="look-title">外观</h2>
+    <p class="hint">按设备当地时间，07:00 切换浅色，19:00 切换深色。手动选择后保持固定。</p>
+    <div class="segmented" role="radiogroup" aria-label="主题">
+      <button v-for="(label, key) in themeLabels" :key="key" type="button" role="radio" :aria-checked="theme === key" :class="{ on: theme === key }" @click="setTheme(key as Theme)">{{ label }}</button>
+    </div>
+  </section>
+
   <section class="card" aria-labelledby="study-title">
     <h2 id="study-title">学习</h2>
     <label class="field inline">
@@ -408,14 +416,6 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
       </div>
       <p class="hint">同步按最后修改时间合并，删除也会同步。停止同步后，GitHub 上的文件及提交历史仍可查看。</p>
     </template>
-  </section>
-
-  <section class="card" aria-labelledby="look-title">
-    <h2 id="look-title">外观</h2>
-    <p class="hint">按设备当地时间，07:00 切换浅色，19:00 切换深色。手动选择后保持固定。</p>
-    <div class="segmented" role="radiogroup" aria-label="主题">
-      <button v-for="(label, key) in themeLabels" :key="key" type="button" role="radio" :aria-checked="theme === key" :class="{ on: theme === key }" @click="setTheme(key as Theme)">{{ label }}</button>
-    </div>
   </section>
 
   <section v-if="legacyInbox" class="card">

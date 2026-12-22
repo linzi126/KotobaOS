@@ -9,8 +9,8 @@ const list = computed(() => sceneNames(props.ids))
 <template>
   <span v-if="list.length" class="scene-chips">
     <template v-for="scene in list" :key="scene.id">
-      <RouterLink v-if="link" class="chip small" :to="'/scene/' + scene.id">{{ scene.icon }} {{ scene.name }}</RouterLink>
-      <span v-else class="chip small">{{ scene.icon }} {{ scene.name }}</span>
+      <RouterLink v-if="link" class="chip small" :to="'/scene/' + scene.id">{{ scene.name }}</RouterLink>
+      <span v-else class="chip small">{{ scene.name }}</span>
     </template>
   </span>
 </template>

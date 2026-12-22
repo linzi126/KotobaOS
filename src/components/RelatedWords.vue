@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { relatedWords, type Hit } from '../data/lookup'
 import type { Entry } from '../data/schema'
 import { normalized } from '../data/search-keys'
-import { entries, sceneHue } from '../store'
+import { entries } from '../store'
 
 // 词语关联：词库里共用汉字或同场景的表达，以及词典里共用汉字、还没收录的词。
 const props = defineProps<{ entry: Entry }>()
@@ -21,11 +21,10 @@ const dictionary = ref<Hit[]>([])
 watch(() => props.entry.text, async text => {
   dictionary.value = chars.value.length ? (await relatedWords(text, 16).catch(() => [])).filter(hit => !collected.value.has(normalized(hit.word))).slice(0, 10) : []
 }, { immediate: true })
-const hue = computed(() => sceneHue(props.entry.sceneIds[0] ?? ''))
 </script>
 
 <template>
-  <section v-if="mine.byKanji.length || mine.byScene.length || dictionary.length" class="related card" :style="{ '--h': hue }" aria-labelledby="related-title">
+  <section v-if="mine.byKanji.length || mine.byScene.length || dictionary.length" class="related card" aria-labelledby="related-title">
     <div class="related-head"><span class="lab">词语关联</span><h2 id="related-title" class="t">和「{{ entry.text }}」相关</h2></div>
     <div class="related-body">
       <template v-if="mine.byKanji.length">
