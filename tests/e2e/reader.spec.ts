@@ -11,16 +11,17 @@ async function add(page: Page, text: string, scene: string) {
 
 test('场景读物：自动配例句、新收录自动加入、可隐藏中文、断网可读', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 839 })
-  await add(page, '予約', '🍜 餐厅')
+  await add(page, '予約', '餐厅')
   await page.goto('/#/')
-  await page.getByRole('link', { name: '📖 场景读物' }).click()
+  await page.getByRole('link', { name: '读物', exact: true }).click()
+  await page.getByRole('radio', { name: '逐词例句' }).click()
   await expect(page.getByRole('heading', { name: '场景读物 · 餐厅' })).toBeVisible()
   const booking = page.getByRole('article', { name: '予約' })
   await expect(booking).toContainText('ご予約はされていますか？')
   await expect(booking).toContainText('来源：Tatoeba')
   await expect(booking.locator('.reader-zh').first()).toBeVisible()
 
-  await add(page, '縁起物', '🍜 餐厅')
+  await add(page, '縁起物', '餐厅')
   await page.goto('/#/read')
   await expect(page.getByRole('article')).toHaveCount(2)
   await expect(page.getByRole('article', { name: '縁起物' })).toContainText('暂无例句')
@@ -45,7 +46,7 @@ test('连贯文章：收录时准备素材，写成文章并核对，新收录�
   await page.setViewportSize({ width: 412, height: 839 })
   const paste = async (value: object, button: string) => {
     await page.evaluate(text => navigator.clipboard.writeText(text), '```json\n' + JSON.stringify(value) + '\n```')
-    await page.getByRole('button', { name: '📥 粘贴 AI 回复（替换）' }).click()
+    await page.getByRole('button', { name: '粘贴 AI 回复（替换）' }).click()
     await page.getByRole('button', { name: button }).click()
   }
   // 收录时 AI 补全顺带准备的场景句，保存在备注里。
@@ -53,13 +54,13 @@ test('连贯文章：收录时准备素材，写成文章并核对，新收录�
   await page.getByLabel(/输入日语/).fill('取り急ぎ')
   await page.getByRole('button', { name: '整理', exact: true }).click()
   await paste({ items: [{ text: '取り急ぎ', reading: 'とりいそぎ', meaning: '先简单（联系）', kind: 'word', example: '取り急ぎご連絡まで。', exampleMeaning: '先简单联系一下。', sceneLine: { ja: '取り急ぎ、資料をお送りします。', zh: '先把资料发给您。' }, scenes: ['餐厅'] }] }, '填入确认卡')
-  await page.getByRole('button', { name: '✓ 确认收录' }).click()
+  await page.getByRole('button', { name: '确认收录' }).click()
   await expect(page.getByRole('article', { name: '待确认：取り急ぎ' })).toHaveCount(0)
 
   await page.goto('/#/read')
   await expect(page.getByRole('article', { name: '取り急ぎ' })).toContainText('来源：AI 补全的场景句')
   await page.getByRole('radio', { name: '连贯文章' }).click()
-  await page.getByRole('button', { name: '📋 复制提示词（1 条）' }).click()
+  await page.getByRole('button', { name: '复制提示词（1 条）' }).click()
   await expect(page.getByText('已复制 1 条的提示词')).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('素材：取り急ぎ、資料をお送りします。')
   await paste({ title: 'x', body: '今日は晴れです。' }, '核对并保存文章')
@@ -69,7 +70,7 @@ test('连贯文章：收录时准备素材，写成文章并核对，新收录�
   await expect(story).toContainText('用上了 1 条收录的表达')
   await expect(story.locator('.story-line a')).toHaveText('取り急ぎ')
 
-  await add(page, '予約', '🍜 餐厅')
+  await add(page, '予約', '餐厅')
   await page.goto('/#/read?tab=story')
   await expect(page.getByRole('heading', { name: '有 1 条新表达还没写进文章' })).toBeVisible()
   await paste({ title: '予約の連絡', body: '田中です。\n取り急ぎ、予約の件でご連絡いたします。', translation: '我是田中。\n先就预约的事联系您。' }, '核对并保存文章')
@@ -106,7 +107,8 @@ test('按本地时间切换晨昏，手动主题刷新后保留', async ({ page 
   await expect(root).toHaveAttribute('data-theme', 'light')
   await page.clock.fastForward(12 * 3600000)
   await expect(root).toHaveAttribute('data-theme', 'dark')
-  await page.getByLabel('切换主题').selectOption('light')
+  await page.getByRole('link', { name: '设置' }).click()
+  await page.getByRole('radio', { name: '浅色' }).click()
   await page.reload()
   await expect(root).toHaveAttribute('data-theme', 'light')
 })

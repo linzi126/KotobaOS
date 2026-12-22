@@ -12,8 +12,8 @@ import { entries, loaded, scenes, stats } from '../store'
 const pageSize = 20
 const route = useRoute()
 const options = computed(() => [
-  ...scenes.value.filter(scene => stats.value.get(scene.id)?.total).map(scene => ({ id: scene.id, label: scene.icon + ' ' + scene.name })),
-  ...(stats.value.get('') ? [{ id: '-', label: '🗂️ 未分场景' }] : []),
+  ...scenes.value.filter(scene => stats.value.get(scene.id)?.total).map(scene => ({ id: scene.id, label: scene.name })),
+  ...(stats.value.get('') ? [{ id: '-', label: '未分场景' }] : []),
 ])
 const id = computed(() => String(route.params.id || options.value[0]?.id || ''))
 const title = computed(() => id.value === '-' ? '未分场景' : scenes.value.find(scene => scene.id === id.value)?.name ?? '')
@@ -52,7 +52,6 @@ const items = computed(() => shown.value.map(entry => {
     <div>
       <p class="kicker"><RouterLink to="/">场景</RouterLink></p>
       <h1>场景读物<template v-if="title && tab !== 'featured'"> · {{ title }}</template></h1>
-      <p class="lead">读日常和职场短文，或用收录的表达练习阅读。</p>
     </div>
   </header>
 
@@ -76,7 +75,7 @@ const items = computed(() => shown.value.map(entry => {
       <div v-for="item in passages" :key="item.ja">
         <p class="reader-ja" lang="ja"><template v-for="(part, index) in item.parts" :key="index"><RouterLink v-if="part.entryId" :to="'/entry/' + part.entryId">{{ part.text }}</RouterLink><template v-else>{{ part.text }}</template></template> <SpeakButton :text="item.ja" /></p>
         <p v-if="showChinese && item.zh" class="reader-zh">{{ item.zh }}</p>
-        <p class="hint">来源：{{ item.source }}</p>
+        <p class="reader-source">来源：{{ item.source }}</p>
       </div>
       <p v-if="passages && !passages.length" class="hint">暂无例句。<RouterLink :to="'/entry/' + entry.id">补一句你遇到的原句</RouterLink></p>
       <p v-else-if="state.failed" class="hint" role="alert">词典暂时打不开。<button type="button" class="link" @click="load(entry)">重试</button></p>
