@@ -40,8 +40,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    current.value = await nextCard(preferences.dailyNew, undefined, new Date(), sceneId, only.value)
+    const next = await nextCard(preferences.dailyNew, undefined, new Date(), sceneId, only.value)
     remaining.value = await todayCounts(preferences.dailyNew, undefined, new Date(), sceneId)
+    current.value = next
   } catch {
     error.value = '读取复习队列失败，请刷新页面重试。'
   } finally {
@@ -101,6 +102,7 @@ async function undo() {
 
 function onKey(event: KeyboardEvent) {
   const target = event.target as HTMLElement
+  if (target.tagName === 'SELECT') return
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
     if (event.key === 'Enter' && !revealed.value) { event.preventDefault(); reveal() }
     return

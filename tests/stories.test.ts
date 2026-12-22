@@ -28,6 +28,7 @@ describe('场景文章', () => {
     ]
     const plan = nextPlan(words, [])
     const prompt = storyPrompt(scene, plan, map(words))
+    expect(storyPrompt(scene, plan, map(words), "会议纪要")).toContain("请写成「会议纪要」")
     for (const part of ['职场 · 会议', '1. 見直す（みなおす，重新审视）', '素材：計画を見直す。', '素材：見積もりを見直しましょう。', '2. 資料']) expect(prompt).toContain(part)
 
     const story = parseStoryReply(reply({

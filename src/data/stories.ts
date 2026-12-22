@@ -80,7 +80,7 @@ function materialLine(entry: Entry, index: number) {
   return wordLine(entry, index) + material.map(value => '\n   素材：' + value).join('')
 }
 
-export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan: StoryPlan, entries: Map<string, Entry>) {
+export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan: StoryPlan, entries: Map<string, Entry>, genre = '') {
   const words = [...plan.keep, ...plan.add]
   const size = Math.min(1200, Math.max(300, words.length * 40))
   const lines = [
@@ -109,6 +109,7 @@ export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan:
   lines.push(
     '',
     '要求：',
+    genre && !plan.story ? `- 请写成「${genre}」，交代具体背景、经过和结果。除对话外，用连贯段落，不加说话人标签。` :
     '- 体裁从日本人在这个场景里真实会读到或说到的文本里选最自然的一种：对话、邮件、通知、会议记录、店内广播、日记、说明等。',
     '- 每个表达都要放在日本人实际会这样说的语境里，语气、敬语程度和搭配符合真实使用；可以按语法变形（例如 見直す → 見直した）。',
     '- 「素材」是收录时准备的句子，可以直接用、改写或不用，以全文连贯自然为准。',

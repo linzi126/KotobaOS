@@ -412,6 +412,7 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
 
   <section class="card" aria-labelledby="look-title">
     <h2 id="look-title">外观</h2>
+    <p class="hint">按设备当地时间，07:00 切换浅色，19:00 切换深色。手动选择后保持固定。</p>
     <div class="segmented" role="radiogroup" aria-label="主题">
       <button v-for="(label, key) in themeLabels" :key="key" type="button" role="radio" :aria-checked="theme === key" :class="{ on: theme === key }" @click="setTheme(key as Theme)">{{ label }}</button>
     </div>

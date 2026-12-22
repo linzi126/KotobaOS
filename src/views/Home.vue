@@ -77,6 +77,12 @@ function hideMigration() {
     已经两周没有备份了。<RouterLink to="/settings#backup">现在备份</RouterLink>
   </p>
 
+  <div class="reading-strip">
+    <RouterLink :to="entries.length ? '/read' : '/read?tab=featured'">📖 场景读物</RouterLink>
+    <span>从会议纪要到生活随笔，逐段对照阅读</span>
+    <RouterLink to="/read?tab=featured">精选短文 →</RouterLink>
+  </div>
+
   <section aria-labelledby="map-title">
     <div class="section-head">
       <h2 id="map-title">场景</h2>
@@ -85,7 +91,7 @@ function hideMigration() {
       </div>
     </div>
     <p v-if="entries.length" class="muted small">已掌握 {{ masteredShare }}%。点一个场景，查看这个场景下的全部表达，或开始演练。</p>
-    <p v-if="entries.length" class="actions"><RouterLink class="button" to="/read">📖 场景读物</RouterLink></p>
+
     <div v-if="showFilter" class="segmented scene-switch" role="radiogroup" aria-label="显示哪些场景">
       <button type="button" role="radio" :aria-checked="sceneFilter === 'used'" :class="{ on: sceneFilter === 'used' }" @click="sceneFilter = 'used'">有收录（{{ usedScenes.length }}）</button>
       <button type="button" role="radio" :aria-checked="sceneFilter === 'all'" :class="{ on: sceneFilter === 'all' }" @click="sceneFilter = 'all'">全部（{{ scenes.length }}）</button>

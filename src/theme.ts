@@ -1,14 +1,13 @@
 import { ref } from 'vue'
 
-export const themeLabels = { system: '跟随系统', light: '浅色', dark: '深色' } as const
+export const themeLabels = { auto: '按时间', system: '跟随系统', light: '浅色', dark: '深色' } as const
 export type Theme = keyof typeof themeLabels
 
 function saved(): Theme {
   try {
     const value = localStorage.getItem('kotoba-theme')
-    // 没选过时默认浅色；选过「跟随系统」「深色」的保留。
-    return value === 'system' || value === 'dark' ? value : 'light'
-  } catch { return 'light' }
+    return value && Object.hasOwn(themeLabels, value) ? value as Theme : 'auto'
+  } catch { return 'auto' }
 }
 
 export const theme = ref<Theme>(saved())

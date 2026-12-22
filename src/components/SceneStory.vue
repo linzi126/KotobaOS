@@ -17,7 +17,8 @@ const byId = computed(() => new Map(allEntries.value.map(entry => [entry.id, ent
 const own = computed(() => stories.value.filter(story => story.sceneId === props.scene.id))
 const pending = computed(() => pendingEntries(props.entries, own.value))
 const plan = computed(() => nextPlan(props.entries, own.value))
-const prompt = computed(() => plan.value.add.length ? storyPrompt(props.scene, plan.value, byId.value) : '')
+const genre = ref('')
+const prompt = computed(() => plan.value.add.length ? storyPrompt(props.scene, plan.value, byId.value, genre.value) : '')
 const lines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean)
 const shown = computed(() => [...own.value].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(story => {
   const result = coverage(story, byId.value)
@@ -68,6 +69,12 @@ function undo() { void run(async () => await undoStory() ? '已撤销。' : '没
     <p class="muted">{{ plan.story ? '会在「' + plan.story.title + '」的基础上加进去，原来的内容保留。' : '收录时准备好的例句和场景句会作为素材一起放进提示词。' }}</p>
     <p lang="ja">{{ plan.add.map(entry => entry.text).join('、') }}</p>
     <p v-if="pending.length > plan.add.length" class="hint">一篇最多 30 条，其余 {{ pending.length - plan.add.length }} 条保存后接着写。</p>
+    <label v-if="!plan.story">文章体裁
+      <select v-model="genre">
+        <option value="">按场景选择</option>
+        <option v-for="kind in ['生活随笔', '实用说明文', '工作邮件', '会议纪要', '项目周报', '公告通知', '日常对话']" :key="kind">{{ kind }}</option>
+      </select>
+    </label>
     <ChatAiPanel compact :prompt="prompt" :count="plan.add.length" :storage-key="'kotoba-story-reply-' + scene.id" apply-label="核对并保存文章" :busy="busy" @apply="apply" />
   </section>
 
