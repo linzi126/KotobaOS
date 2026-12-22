@@ -37,6 +37,12 @@ jobs:
       - run: npm run test:e2e
       - uses: actions/upload-pages-artifact@v3
         with:
+          # 每次运行用不同的名字：重跑时上次的文件还在，同名会让发布失败。
+          name: github-pages-${{ github.run_attempt }}
           path: dist
+      # 刚上传的文件偶尔要过几秒才能查到。
+      - run: sleep 15
       - uses: actions/deploy-pages@v4
         id: deployment
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
