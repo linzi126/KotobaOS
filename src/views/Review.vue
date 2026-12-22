@@ -2,6 +2,7 @@
 import type { Grade } from 'ts-fsrs'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import PracticeTabs from '../components/PracticeTabs.vue'
 import SceneChips from '../components/SceneChips.vue'
 import SpeakButton from '../components/SpeakButton.vue'
 import { sameText } from '../data/entries'
@@ -117,6 +118,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
+  <PracticeTabs current="review" :scene-id="sceneId" />
   <header class="page-head">
     <div>
       <h1>{{ only === 'new' ? '学新表达' : only === 'due' ? '复习到期' : '复习' }}<template v-if="scene"> · {{ scene.name }}</template></h1>

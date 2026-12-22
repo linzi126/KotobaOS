@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import SceneMark from '../components/SceneMark.vue'
 import MasteryBar from '../components/MasteryBar.vue'
 import { filterEntries } from '../data/entries'
+import { canDictate } from '../data/dictation'
 import { emptyStats } from '../data/scenes'
 import { mastery, masteryLabels, masteryOrder } from '../data/srs'
 import { normalized } from '../data/search-keys'
@@ -15,6 +16,7 @@ const id = String(route.params.id)
 const scene = computed(() => sceneById.value.get(id))
 const sceneStats = computed(() => stats.value.get(id) ?? emptyStats())
 const list = computed(() => filterEntries(entries.value, { sceneId: id }, 'text'))
+const canListen = computed(() => list.value.some(canDictate))
 const filter = ref('')
 const shown = computed(() => {
   const key = normalized(filter.value.trim())
@@ -45,6 +47,7 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
       <div class="action-grid">
         <RouterLink v-if="sceneStats.total" class="button primary" :to="'/drill/' + scene.id">场景演练</RouterLink>
         <RouterLink v-if="sceneStats.total" class="button" :to="'/read/' + scene.id">场景读物</RouterLink>
+        <RouterLink v-if="canListen" class="button" :to="'/dictation?scene=' + scene.id">单词听写</RouterLink>
         <RouterLink v-if="sceneStats.due" class="button" :to="'/review?scene=' + scene.id">只复习这个场景</RouterLink>
         <RouterLink class="button" :class="{ primary: !sceneStats.total }" :to="'/add?scene=' + scene.id">收录到这里</RouterLink>
       </div>
