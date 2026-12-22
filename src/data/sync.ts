@@ -3,10 +3,11 @@
 import { z } from 'zod'
 import { canonical, exportBackup, parseBackup, type Backup } from './backup'
 import { db, type KotobaDB } from './db'
+import { defaultScenes, sceneIdFor } from './legacy'
 import { projectSyncUrl } from './project-sync'
 import type { Entry, ReviewLog, Scene, Story } from './schema'
 
-export type SyncConfig = { repo: string; branch: string; path: string; token: string; auto: boolean; auth?: 'project' }
+export type SyncConfig = { repo: string; branch: string; path: string; token: string; silent?: boolean; auth?: 'project' }
 type Table = 'scenes' | 'entries' | 'reviewLog' | 'stories'
 type Row = Scene | Entry | ReviewLog | Story
 /** 删除记录：id → 删除时间。另一台设备据此删除同一条记录。 */
@@ -17,15 +18,19 @@ export type SyncResult = { added: number; updated: number; removed: number; push
 
 const tables: Table[] = ['scenes', 'entries', 'reviewLog', 'stories']
 const configKey = 'kotoba-github-sync'
+/** 词库固定存在这个私有仓库里。令牌不能写进代码（代码和网页都是公开的），由用户在每台设备连接一次。 */
+export const syncRepo = 'linzi126/zhanggao-data'
+export const syncPath = 'kotoba-sync.json'
 export const syncFormat = 'kotoba-os-sync'
 const empty = <T>(make: () => T) => ({ scenes: make(), entries: make(), reviewLog: make(), stories: make() })
 
 const configSchema = z.object({
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/u, '仓库格式应为「用户名/仓库名」'),
-  branch: z.string().trim().min(1).default('main'),
-  path: z.string().trim().min(1).regex(/^[^/].*\.json$/u, '文件路径应以 .json 结尾，不以 / 开头').default('kotoba-sync.json'),
+  // 空白表示仓库的默认分支。
+  branch: z.string().trim().default(''),
+  path: z.string().trim().min(1).regex(/^[^/].*\.json$/u, '文件路径应以 .json 结尾，不以 / 开头').default(syncPath),
   token: z.string().trim().min(10, '请填写访问令牌'),
-  auto: z.boolean().default(true),
+  silent: z.boolean().optional(),
   auth: z.literal('project').optional(),
 })
 const tombstoneSchema = z.record(z.string(), z.string())
@@ -40,10 +45,12 @@ const fileSchema = z.object({
   deleted: z.object({ scenes: tombstoneSchema, entries: tombstoneSchema, reviewLog: tombstoneSchema, stories: tombstoneSchema.default({}) }),
 })
 
+const ownRepo = (config: SyncConfig) => !config.auth && config.repo.toLowerCase() === syncRepo
+
 export function loadSyncConfig(): SyncConfig | undefined {
   try {
     const parsed = configSchema.safeParse(JSON.parse(localStorage.getItem(configKey) ?? 'null'))
-    return parsed.success ? parsed.data : undefined
+    return parsed.success && ownRepo(parsed.data) ? parsed.data : undefined
   } catch { return undefined }
 }
 export function saveSyncConfig(value: SyncConfig) {
@@ -56,7 +63,7 @@ export function saveSyncConfig(value: SyncConfig) {
 // 设置放在 # 后面，不会发给 GitHub Pages 服务器；打开后应用立刻把它从地址栏去掉。
 export function syncLink(config: SyncConfig, base: string) {
   if (config.auth === 'project') return ''
-  const json = JSON.stringify({ r: config.repo, b: config.branch, p: config.path, t: config.token, a: config.auto })
+  const json = JSON.stringify({ r: config.repo, b: config.branch, p: config.path, t: config.token })
   const bytes = new TextEncoder().encode(json)
   const code = btoa(String.fromCharCode(...bytes)).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
   return base.replace(/#.*$/u, '') + '#/settings?sync=' + code
@@ -65,9 +72,20 @@ export function parseSyncCode(code: string): SyncConfig | undefined {
   try {
     const binary = atob(code.replace(/-/gu, '+').replace(/_/gu, '/'))
     const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, char => char.charCodeAt(0)))) as Record<string, unknown>
-    const parsed = configSchema.safeParse({ repo: raw.r, branch: raw.b, path: raw.p, token: raw.t, auto: raw.a })
+    const parsed = configSchema.safeParse({ repo: raw.r, branch: raw.b, path: raw.p, token: raw.t })
     return parsed.success ? parsed.data : undefined
   } catch { return undefined }
+}
+
+/** 连接时用户贴的内容：访问令牌，或另一台设备的同步链接。仓库和文件都是固定的。 */
+export function configFromInput(input: string): SyncConfig | undefined {
+  const code = /sync=([\w-]+)/u.exec(input)?.[1]
+  if (code) {
+    const config = parseSyncCode(code)
+    return config && ownRepo(config) ? config : undefined
+  }
+  const token = input.trim()
+  return /^(?:github_pat_|ghp_)\w+$/u.test(token) ? { repo: syncRepo, branch: '', path: syncPath, token } : undefined
 }
 
 /** 停止同步：删除本机保存的令牌和同步状态（GitHub 上的文件保留）。 */
@@ -81,14 +99,18 @@ type Fetch = typeof fetch
 const api = (config: SyncConfig) => `https://api.github.com/repos/${config.repo}/contents/${config.path.split('/').map(encodeURIComponent).join('/')}`
 const headers = (config: SyncConfig, accept = 'application/vnd.github+json') => ({ Accept: accept, Authorization: 'Bearer ' + config.token, 'X-GitHub-Api-Version': '2022-11-28' })
 
-function explain(status: number, action: string, config: SyncConfig) {
-  if (config.auth === 'project' && status === 401) return new Error('GitHub 登录已到期，请重新授权。')
-  if (config.auth === 'project' && status === 403) return new Error('GitHub 写入权限已失效，请检查应用授权。')
-  if (status === 413) return new Error('同步文件太大，超过了授权服务的上传限制。')
-  if (status === 401) return new Error('GitHub 访问令牌无效或已过期，请重新生成。')
-  if (status === 403) return new Error('访问令牌没有这个仓库的「Contents 读写」权限，或请求太频繁。')
-  if (status === 404) return new Error('找不到仓库或分支。请检查仓库名、分支，以及令牌是否授权了这个仓库。')
-  return new Error(`GitHub ${action}失败（${status}），稍后会自动重试。`)
+export class SyncError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+const explain = (status: number, action: string, config: SyncConfig) => new SyncError(explanation(status, action, config), status)
+function explanation(status: number, action: string, config: SyncConfig) {
+  if (config.auth === 'project' && status === 401) return 'GitHub 登录已到期，请重新授权。'
+  if (config.auth === 'project' && status === 403) return 'GitHub 写入权限已失效，请检查应用授权。'
+  if (status === 413) return '同步文件太大，超过了授权服务的上传限制。'
+  if (status === 401) return 'GitHub 访问令牌无效或已过期，请重新生成。'
+  if (status === 403) return '访问令牌没有这个仓库的「Contents 读写」权限，或请求太频繁。'
+  if (status === 404) return '这个令牌打不开你的数据仓库。请确认令牌勾选了 ' + config.repo + '。'
+  return `GitHub ${action}失败（${status}），请稍后再试。`
 }
 
 function decodeBase64(text: string) {
@@ -102,10 +124,11 @@ function encodeBase64(text: string) {
   return btoa(binary)
 }
 
-async function readRemote(config: SyncConfig, fetcher: Fetch): Promise<{ sha: string; text: string } | undefined> {
+/** 内容和 knownSha 相同时不下载全文（text 为空）。 */
+async function readRemote(config: SyncConfig, fetcher: Fetch, knownSha?: string): Promise<{ sha: string; text: string } | undefined> {
   const delegated = config.auth === 'project'
   if (delegated && !projectSyncUrl) throw new Error('GitHub 登录服务尚未接入。')
-  const url = delegated ? projectSyncUrl + '/v1/file' : api(config) + '?ref=' + encodeURIComponent(config.branch)
+  const url = delegated ? projectSyncUrl + '/v1/file' : api(config) + (config.branch ? '?ref=' + encodeURIComponent(config.branch) : '')
   const authorization = { Authorization: 'Bearer ' + config.token }
   const options = { cache: 'no-store', redirect: 'error' } as const
   const response = await fetcher(url, { ...options, headers: delegated ? authorization : headers(config) })
@@ -113,6 +136,7 @@ async function readRemote(config: SyncConfig, fetcher: Fetch): Promise<{ sha: st
   if (!response.ok) throw explain(response.status, '读取', config)
   const body = await response.json() as { sha: string; content?: string; encoding?: string }
   if (delegated && !/^[a-f0-9]{40}$/u.test(body.sha ?? '')) throw new Error('同步目标没有指向普通文件。')
+  if (knownSha && body.sha === knownSha) return { sha: body.sha, text: '' }
   if (body.encoding === 'base64' && typeof body.content === 'string') return { sha: body.sha, text: decodeBase64(body.content) }
   // 超过 1 MB 的文件要单独取原文。
   const raw = await fetcher(delegated ? url + '/raw' : url,
@@ -131,7 +155,7 @@ async function writeRemote(config: SyncConfig, text: string, sha: string | undef
     method: 'PUT',
     redirect: 'error',
     headers: { ...authorization, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: encodeBase64(text), ...(!delegated ? { message, branch: config.branch } : {}), ...(sha ? { sha } : {}) }),
+    body: JSON.stringify({ content: encodeBase64(text), ...(!delegated ? { message, ...(config.branch ? { branch: config.branch } : {}) } : {}), ...(sha ? { sha } : {}) }),
   })
   if (response.status === 409 || response.status === 422) throw new Conflict()
   if (!response.ok) throw explain(response.status, '保存', config)
@@ -163,7 +187,10 @@ export async function bindOldSyncState(config: SyncConfig, database = db) {
  * 把 GitHub 上的数据合并进本机：本机没有的加入；同一条取更新时间较新的；
  * 别的设备删掉的（且本机之后没再改过）删除。记下撤销信息，可以用「撤销上次同步」还原。
  */
-async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string) {
+async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string, { first = false, dry = false } = {}) {
+  // 新设备自带的默认场景时间总是比 GitHub 上的新。第一次同步时，没动过的默认场景让位给已有的数据。
+  const seeded = new Set(defaultScenes.map(scene => sceneIdFor(scene.tag)))
+  const localStamp = (name: Table, row: Row) => first && name === 'scenes' && seeded.has(row.id) && stamp(row) === row.createdAt ? '' : stamp(row)
   return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const undo: SyncUndo = { at: now, added: empty(() => []), replaced: empty(() => []), removed: empty(() => []) }
     const result = { added: 0, updated: 0, removed: 0 }
@@ -176,16 +203,16 @@ async function applyRemote(backup: Backup, deleted: Tombstones, database: Kotoba
       rows.forEach((row, index) => {
         const existing = current[index]
         if (!existing) { writes.push(row); undo.added[name].push(row.id); result.added++ }
-        else if (canonical(existing) !== canonical(row) && stamp(row) > stamp(existing)) { writes.push(row); undo.replaced[name].push(existing); result.updated++ }
+        else if (canonical(existing) !== canonical(row) && stamp(row) > localStamp(name, existing)) { writes.push(row); undo.replaced[name].push(existing); result.updated++ }
       })
-      await table.bulkPut(writes)
+      if (!dry) await table.bulkPut(writes)
       const ids = Object.keys(deleted[name])
-      const doomed = (await table.bulkGet(ids)).filter((row): row is Row => Boolean(row) && stamp(row!) <= deleted[name][row!.id]!)
-      await table.bulkDelete(doomed.map(row => row.id))
+      const doomed = (await table.bulkGet(ids)).filter((row): row is Row => Boolean(row) && localStamp(name, row!) <= deleted[name][row!.id]!)
+      if (!dry) await table.bulkDelete(doomed.map(row => row.id))
       undo.removed[name] = doomed
       result.removed += doomed.length
     }
-    if (result.added || result.updated || result.removed) await database.settings.put({ id: 'sync-undo', value: undo })
+    if (!dry && (result.added || result.updated || result.removed)) await database.settings.put({ id: 'sync-undo', value: undo })
     return result
   })
 }
@@ -217,6 +244,54 @@ async function digest(text: string) {
   return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** 已知的删除记录，加上本机自上次同步以来删掉的。 */
+function localDeleted(state: SyncState, local: Backup, time: string) {
+  const deleted = Object.fromEntries(tables.map(name => [name, { ...state.deleted[name] }])) as Tombstones
+  for (const name of tables) {
+    const present = new Set(local[name].map(row => row.id))
+    for (const id of state.base[name]) if (!present.has(id)) deleted[name][id] ??= time
+  }
+  return deleted
+}
+function mergeDeleted(target: Tombstones, source: Tombstones) {
+  for (const name of tables) for (const [id, at] of Object.entries(source[name])) if (!target[name][id] || at > target[name][id]!) target[name][id] = at
+}
+function parseRemote(text: string) {
+  try {
+    const parsed = fileSchema.parse(JSON.parse(text))
+    return { deleted: parsed.deleted, backup: parseBackup({ ...(parsed.backup as object), stories: parsed.stories ?? [] }) }
+  } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。') }
+}
+
+export type RemoteChanges = { sha: string; added: number; updated: number; removed: number }
+/** 只检查、不写入：GitHub 上有没有这台设备还没有的改动。 */
+export async function checkRemote(config: SyncConfig, database: KotobaDB = db, fetcher: Fetch = fetch): Promise<RemoteChanges | undefined> {
+  const state = await readState(database, config)
+  const remote = await readRemote(config, fetcher, state.sha)
+  if (!remote || remote.sha === state.sha) return undefined
+  const time = new Date().toISOString()
+  const parsed = parseRemote(remote.text)
+  const deleted = localDeleted(state, await exportBackup(database), time)
+  mergeDeleted(deleted, parsed.deleted)
+  const result = await applyRemote(parsed.backup, deleted, database, time, { first: !state.at, dry: true })
+  return result.added || result.updated || result.removed ? { sha: remote.sha, ...result } : undefined
+}
+
+export type LocalChanges = { key: string; entries: number }
+/** 这台设备有没有还没上传的改动。entries 是改动的表达条数，只改了场景或文章时为 0。 */
+export async function localChanges(config: SyncConfig, database: KotobaDB = db): Promise<LocalChanges | undefined> {
+  const state = await readState(database, config)
+  const local = await exportBackup(database)
+  const deleted = localDeleted(state, local, '')
+  for (const name of tables) for (const row of local[name] as Row[]) delete deleted[name][row.id]
+  const key = await digest(canonical({ backup: { ...local, exportedAt: '' }, deleted }))
+  if (key === state.hash) return undefined
+  const known = new Set(state.base.entries)
+  const present = new Set(local.entries.map(entry => entry.id))
+  const changed = local.entries.filter(entry => !known.has(entry.id) || stamp(entry) > (state.at ?? '')).length
+  return { key, entries: changed + state.base.entries.filter(id => !present.has(id)).length }
+}
+
 /**
  * 同步一次：读 GitHub 上的文件 → 合并进本机（包括删除）→ 把本机数据写回去。
  * 内容没变时不写；写入时别的设备刚好也写了，就重新读一遍再合并（最多 3 次）。
@@ -226,24 +301,14 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
   for (let attempt = 0; attempt < 3; attempt++) {
     const time = now.toISOString()
     const state = await readState(database, config)
-    const remote = await readRemote(config, fetcher)
-
-    // 本机自上次同步以来删掉的记录。
-    const deleted = Object.fromEntries(tables.map(name => [name, { ...state.deleted[name] }])) as Tombstones
-    const before = await exportBackup(database)
-    for (const name of tables) {
-      const present = new Set(before[name].map(row => row.id))
-      for (const id of state.base[name]) if (!present.has(id)) deleted[name][id] ??= time
-    }
-
+    const remote = await readRemote(config, fetcher, state.sha)
+    const deleted = localDeleted(state, await exportBackup(database), time)
     let remoteHash = remote ? state.hash : undefined
     if (remote && remote.sha !== state.sha) {
-      let parsed: z.infer<typeof fileSchema>
-      try { parsed = fileSchema.parse(JSON.parse(remote.text)) } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。可以换一个文件路径。') }
-      const backup = parseBackup({ ...(parsed.backup as object), stories: parsed.stories ?? [] })
-      remoteHash = await digest(canonical({ backup: { ...backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
-      for (const name of tables) for (const [id, at] of Object.entries(parsed.deleted[name])) if (!deleted[name][id] || at > deleted[name][id]!) deleted[name][id] = at
-      const result = await applyRemote(backup, deleted, database, time)
+      const parsed = parseRemote(remote.text)
+      remoteHash = await digest(canonical({ backup: { ...parsed.backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
+      mergeDeleted(deleted, parsed.deleted)
+      const result = await applyRemote(parsed.backup, deleted, database, time, { first: !state.at })
       total.added += result.added
       total.updated += result.updated
       total.removed += result.removed

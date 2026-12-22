@@ -7,6 +7,7 @@ import { db } from '../data/db'
 import { todayCounts } from '../data/review'
 import { emptyStats, groupScenes } from '../data/scenes'
 import { backupOverdue, preferences } from '../data/settings'
+import { syncConfig } from '../sync-runner'
 import { entries, loaded, now, scenes, stats } from '../store'
 
 const today = ref<{ due: number; fresh: number }>()
@@ -59,8 +60,8 @@ function hideMigration() {
     <RouterLink v-if="loaded && !entries.length" class="button primary" to="/add">收录第一条表达</RouterLink>
   </section>
 
-  <p v-if="loaded && entries.length && backupOverdue()" class="hint">
-    已经两周没有备份了，<RouterLink to="/settings#backup">现在备份</RouterLink>
+  <p v-if="loaded && entries.length && !syncConfig && backupOverdue()" class="hint">
+    已经两周没有备份了，<RouterLink to="/settings">去备份或连接 GitHub</RouterLink>
   </p>
 
   <section aria-labelledby="map-title">

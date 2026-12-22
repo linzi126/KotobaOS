@@ -108,7 +108,7 @@ describe('场景文章', () => {
   })
 
   it('文章随 GitHub 同步，删除也同步；放在旧版会忽略的位置，旧设备写回后不会丢', async () => {
-    const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'k.json', token: 'github_pat_test', auto: true }
+    const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'k.json', token: 'github_pat_test' }
     const store = { sha: '', text: '' }
     let puts = 0
     const fetcher = (async (_url: string, init?: RequestInit) => {

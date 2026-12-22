@@ -6,6 +6,7 @@ import Home from './views/Home.vue'
 import { ensureDefaultScenes } from './data/scenes'
 import { clearStoredApiKey, loadPreferences } from './data/settings'
 import { startStore } from './store'
+import { startAutoSync } from './sync-runner'
 import './style.css'
 
 const router = createRouter({
@@ -50,7 +51,7 @@ async function boot() {
     await dropEnglish()
   } catch { /* 读取失败时界面会显示错误说明 */ }
   startStore()
-  void import('./sync-runner').then(module => module.startAutoSync())
+  startAutoSync()
   createApp(App).use(router).mount('#app')
   rememberVersion()
 }
