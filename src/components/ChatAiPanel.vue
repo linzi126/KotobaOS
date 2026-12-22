@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 
 // 复制提示词到 AI 聊天，再把回复粘贴回来。回复先存到本机，刷新也不会丢。
 const props = defineProps<{ prompt: string; count: number; storageKey: string; applyLabel?: string; busy?: boolean; compact?: boolean }>()
@@ -41,12 +42,12 @@ function apply() {
     <h2 v-if="!compact">用 AI 聊天补全</h2>
     <ol class="chat-steps">
       <li>
-        <button type="button" class="ghost" :disabled="!count" @click="copy">📋 复制提示词（{{ count }} 条）</button>
+        <button type="button" class="ghost" :disabled="!count" @click="copy"><AppIcon name="copy" />复制提示词（{{ count }} 条）</button>
         <button type="button" class="link" @click="showPrompt = !showPrompt">{{ showPrompt ? '收起' : '查看提示词' }}</button>
       </li>
       <li>粘贴到 <a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Claude</a>、<a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a> 等 AI 聊天里发送。</li>
       <li>
-        <button type="button" class="ghost" :disabled="busy" @click="pasteReply">📥 粘贴 AI 回复（替换）</button>
+        <button type="button" class="ghost" :disabled="busy" @click="pasteReply"><AppIcon name="paste" />粘贴 AI 回复（替换）</button>
         <label class="field">
           <span class="label">把 AI 的回复粘贴到这里</span>
           <textarea v-model="reply" rows="3" spellcheck="false" autocomplete="off" placeholder='```json {"items":[…]} ```'></textarea>

@@ -25,8 +25,8 @@ export default defineConfig({
         short_name: '益語',
         description: '按场景收集、复习和调用日语表达',
         lang: 'zh-CN',
-        theme_color: '#f7f5f1',
-        background_color: '#f7f5f1',
+        theme_color: '#f4f5f5',
+        background_color: '#f4f5f5',
         display: 'standalone',
         start_url: './',
         icons: [

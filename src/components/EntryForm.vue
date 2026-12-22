@@ -46,15 +46,17 @@ let lookup = 0
 watch(() => form.text, text => {
   clearTimeout(timer)
   if (!touched.kind) form.kind = guessKind(text)
+  // 换了内容就让还没返回的查询作废，否则上一个词的读音会填进下一条。
+  const run = ++lookup
   timer = setTimeout(async () => {
-    const run = ++lookup
     const value = text.trim()
     if (!value) { duplicates.value = []; jlpt.value = undefined; return }
     const same = (await findSame(value)).filter(entry => entry.id !== props.editingId)
     if (run !== lookup) return
     duplicates.value = same
-    jlpt.value = await lookupJlpt(value).catch(() => undefined)
+    const found = await lookupJlpt(value).catch(() => undefined)
     if (run !== lookup) return
+    jlpt.value = found
     if (form.kind === 'sentence' && !touched.reading) return
     const suggestion = await suggestReading(value)
     if (run !== lookup) return
@@ -154,7 +156,7 @@ function setKind(kind: EntryKind) { form.kind = kind; touched.kind = true }
       <button type="button" class="link" @click="useJlpt">采用</button>
     </p>
     <div class="ai-row">
-      <button type="button" class="ghost" :aria-expanded="chatOpen" :disabled="!form.text.trim()" @click="chatOpen = !chatOpen">🤖 AI 聊天补全</button>
+      <button type="button" class="ghost" :aria-expanded="chatOpen" :disabled="!form.text.trim()" @click="chatOpen = !chatOpen">AI 聊天补全</button>
       <span class="hint">复制提示词给 AI 聊天，再把回复粘贴回来，只填空白项。</span>
     </div>
     <ChatAiPanel v-if="chatOpen && form.text.trim()" compact :prompt="chatPrompt" :count="1" storage-key="kotoba-chat-form-reply"

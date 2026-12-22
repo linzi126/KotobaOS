@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import AppIcon from '../components/AppIcon.vue'
 import EntryRow from '../components/EntryRow.vue'
 import { filterEntries, type EntrySort } from '../data/entries'
 import { groupScenes } from '../data/scenes'
@@ -16,6 +17,8 @@ const kind = ref<EntryKind | ''>('')
 const starred = ref(false)
 const sort = ref<EntrySort>('recent')
 const limit = ref(50)
+const filterCount = computed(() => [sceneId.value, level.value, kind.value, starred.value].filter(Boolean).length)
+const showFilters = ref(Boolean(sceneId.value))
 
 const groups = computed(() => groupScenes(scenes.value))
 const results = computed(() => filterEntries(entries.value, {
@@ -31,17 +34,19 @@ function clear() { query.value = ''; sceneId.value = ''; level.value = ''; kind.
     <h1>词库</h1>
     <div class="actions">
       <RouterLink class="button ghost" to="/jlpt">JLPT 词库</RouterLink>
-      <RouterLink class="button ghost" to="/add">＋ 收录</RouterLink>
     </div>
   </header>
 
   <section class="filters" aria-label="检索与筛选">
-    <input v-model="query" type="search" class="search" placeholder="搜索日语、读音、中文、原句…" aria-label="搜索">
-    <div class="filter-row">
+    <div class="search-row">
+      <input v-model="query" type="search" class="search" placeholder="搜索日语、读音、中文…" aria-label="搜索">
+      <button type="button" class="ghost" :aria-expanded="showFilters" @click="showFilters = !showFilters"><AppIcon name="sliders" />筛选<span v-if="filterCount" class="badge">{{ filterCount }}</span></button>
+    </div>
+    <div v-if="showFilters" class="filter-row">
       <select v-model="sceneId" aria-label="场景">
         <option value="">全部场景</option>
         <optgroup v-for="group in groups" :key="group.name" :label="group.name">
-          <option v-for="scene in group.scenes" :key="scene.id" :value="scene.id">{{ scene.icon }} {{ scene.name }}</option>
+          <option v-for="scene in group.scenes" :key="scene.id" :value="scene.id">{{ scene.name }}</option>
         </optgroup>
         <option value="-">未分场景</option>
       </select>
