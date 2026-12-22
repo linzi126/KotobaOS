@@ -141,7 +141,7 @@ export function createSyncServer({ frontend, publicUrl, clientId, clientSecret, 
     }
     if (method === 'GET' && pathname === '/auth/start') {
       const proof = searchParams.get('challenge')
-      if (!proof || !noncePattern.test(proof)) throw new Failure(400, '请从益語发起登录。')
+      if (!proof || !noncePattern.test(proof)) throw new Failure(400, '请从ことば帖发起登录。')
       const time = now()
       for (const table of ['login', 'handoff', 'sessions']) store.prepare('DELETE FROM ' + table + ' WHERE expires <= ?').run(time)
       const state = nonce()
@@ -206,7 +206,7 @@ export function createSyncServer({ frontend, publicUrl, clientId, clientSecret, 
       const path = relay + '/contents/' + file
       const raw = pathname.endsWith('/raw')
       const result = method === 'PUT'
-        ? await github(path, credentials, { body: { ...await payload(request, upload), message: '同步益語词库', branch: session.branch } })
+        ? await github(path, credentials, { body: { ...await payload(request, upload), message: '同步ことば帖词库', branch: session.branch } })
         : await github(path + '?ref=' + encodeURIComponent(session.branch), credentials, { accept: raw ? 'application/vnd.github.raw+json' : undefined })
       if (!result.ok) return json(response, result.status, { message: 'GitHub 请求失败。' })
       return response.writeHead(result.status, { 'Content-Type': raw ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8' })
@@ -232,5 +232,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     frontend: process.env.SYNC_FRONTEND_URL, publicUrl: process.env.SYNC_PUBLIC_URL,
     clientId: process.env.GITHUB_APP_CLIENT_ID, clientSecret: process.env.GITHUB_APP_CLIENT_SECRET,
     encryptionKey: process.env.SYNC_ENCRYPTION_KEY, database: process.env.SYNC_DATABASE ?? 'github-sync.sqlite',
-  }).listen(Number(process.env.PORT ?? 8787), '0.0.0.0', () => console.log('益語同步授权服务已启动。'))
+  }).listen(Number(process.env.PORT ?? 8787), '0.0.0.0', () => console.log('ことば帖同步授权服务已启动。'))
 }

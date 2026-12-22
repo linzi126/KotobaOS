@@ -41,7 +41,7 @@ test('只有项目所有者能登录，写入固定文件，过期授权续期�
       }
       assert.equal(url.pathname, dataPath)
       if (request.method === 'PUT') {
-        assert.deepEqual(JSON.parse(request.body), { sha, content: 'e30=', message: '同步益語词库', branch: 'KotobaApp' })
+        assert.deepEqual(JSON.parse(request.body), { sha, content: 'e30=', message: '同步ことば帖词库', branch: 'KotobaApp' })
         writes++
         return writes === 1 ? reply({}, 409) : reply({ content: { sha } }, 201)
       }
