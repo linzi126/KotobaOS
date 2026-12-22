@@ -74,8 +74,9 @@ test('GitHub 同步：一台设备收录后保存到 GitHub，另一台打开同
   await expect(phone).toHaveURL(/#\/library$/)
   await phone.goto('/#/settings')
   await phone.getByRole('button', { name: '立即同步' }).click()
-  await expect(phone.getByRole('region', { name: 'GitHub 同步' }).getByRole('status').first()).toContainText('已保存到 GitHub')
-  expect(Object.keys(JSON.parse(remote.text).deleted.entries)).toHaveLength(1)
+  await expect(phone.getByRole('region', { name: 'GitHub 同步' }).getByRole('status').first()).toContainText(/已保存到 GitHub|已是最新/)
+  // 自动同步可能抢在点击之前完成，所以直接核对远端文件里的删除记录。
+  await expect.poll(() => Object.keys(JSON.parse(remote.text).deleted.entries).length).toBe(1)
 
   await laptop.goto('/#/settings')
   await laptop.getByRole('button', { name: '立即同步' }).click()

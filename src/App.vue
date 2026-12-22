@@ -2,7 +2,7 @@
   <a class="skip" href="#main" @click.prevent="focusMain">跳到主要内容</a>
   <div class="shell">
     <header class="topbar">
-      <RouterLink class="brand" to="/"><img :src="logo" width="30" height="30" alt=""><span>益語</span></RouterLink>
+      <RouterLink class="brand" to="/"><img :src="logo" width="30" height="30" alt=""><span lang="ja">ことば帖</span></RouterLink>
       <nav class="tabs" aria-label="主导航">
         <RouterLink v-for="tab in tabs" :key="tab.to" :to="tab.to" class="tab" :class="{ active: isActive(tab.to), add: tab.to === '/add' }"
           :aria-label="tab.to === '/add' ? '收录新表达' : undefined"
@@ -33,7 +33,7 @@ import { isDue } from './data/srs'
 import { entries, loadError, now } from './store'
 import { theme } from './theme'
 
-const logo = import.meta.env.BASE_URL + 'yigo-icon-192.png'
+const logo = import.meta.env.BASE_URL + 'kotobacho-icon-192.png'
 const route = useRoute()
 const main = ref<HTMLElement>()
 const tabs: { to: string; label: string; icon: IconName }[] = [

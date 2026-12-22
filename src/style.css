@@ -1,5 +1,5 @@
 /*
- * 益語 设计系统
+ * ことば帖 设计系统
  * 从日本产品的做法出发：留白分组，少用边框和阴影；一屏一个主要操作。
  * 颜色只有三种：墨（文字）、藍（操作与选中）、朱（待复习与警告）。
  * 掌握程度是有顺序的，用同一个藍由浅到深表示。
@@ -120,7 +120,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 }
 .brand { display: flex; align-items: center; gap: .65rem; padding: 0 .6rem 1.4rem; color: var(--ink); text-decoration: none; }
 .brand img { border-radius: 8px; }
-.brand span { font: 600 1.25rem/1 var(--mincho); letter-spacing: .06em; }
+.brand span { font: 600 1.25rem/1 var(--mincho); white-space: nowrap; }
 .tabs { display: flex; flex-direction: column; gap: .2rem; }
 .tab {
   position: relative; display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; padding: 0 .8rem; border-radius: var(--radius-sm);
@@ -159,8 +159,7 @@ main { max-width: 68rem; margin: 0 auto; padding: 2.5rem 3rem 4rem; outline: non
   .brand img { width: 26px; height: 26px; }
   .brand span { font-size: 1.1rem; }
   .tab.to-settings.active { background: none; color: var(--accent); }
-  .tab.to-settings { margin: 0; padding: 0 .65rem; color: var(--ink-2); }
-  .tab.to-settings span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tab.to-settings { margin: 0; padding: 0 .65rem; gap: .35rem; font-size: .92rem; color: var(--ink-2); }
   .tabs {
     position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; flex-direction: row; align-items: center; gap: 0;
     padding: .3rem .4rem calc(.3rem + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
