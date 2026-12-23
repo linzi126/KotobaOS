@@ -245,6 +245,7 @@ const englishLine = /^英：.*$/gmu
  * 只运行一次；原值记在 settings 的 english-undo，可以撤销。
  */
 export async function dropEnglish(database = db, now = new Date()) {
+  if (await database.settings.get('english-dropped')) return 0
   return database.transaction('rw', [database.entries, database.settings], async () => {
     if (await database.settings.get('english-dropped')) return 0
     const undo: EnglishUndo = { at: now.toISOString(), rows: [] }

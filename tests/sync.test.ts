@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, deleteEntry, patchEntry, type EntryInput } from '../src/data/entries'
 import { ensureDefaultScenes } from '../src/data/scenes'
-import { bindOldSyncState, checkRemote, configFromInput, localChanges, parseSyncCode, syncRepo, syncLink, syncNow, undoLastSync, type SyncConfig } from '../src/data/sync'
+import { bindOldSyncState, checkRemote, configFromInput, localChanges, parseSyncCode, syncRepo, syncLink, syncNow, syncTimeouts, undoLastSync, type SyncConfig } from '../src/data/sync'
 
 const base: EntryInput = { text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source: '', sceneIds: [] }
 const config: SyncConfig = { repo: 'me/data', branch: 'main', path: 'kotoba-sync.json', token: 'github_pat_test' }
@@ -149,6 +149,43 @@ describe('GitHub 同步', () => {
     github.store.text = '{"hello":1}'
     await expect(syncNow(config, phone, github.fetcher)).rejects.toThrow('格式不对')
     expect(await phone.entries.count()).toBe(1)
+  })
+})
+
+describe('网络不好时', () => {
+  const limits = { ...syncTimeouts }
+  afterEach(() => { Object.assign(syncTimeouts, limits) })
+
+  it('GitHub 不回应时按时结束并说明；读、写、内容传到一半都一样，恢复后照常同步，不重复', async () => {
+    Object.assign(syncTimeouts, { check: 40, transfer: 40 })
+    const github = fakeGitHub()
+    await addEntry({ ...base, text: '会計' }, phone)
+    const never = new Promise<never>(() => undefined)
+    let aborted = false
+    const hang = (async (_: unknown, init?: RequestInit) => { init?.signal?.addEventListener('abort', () => { aborted = true }); return never }) as typeof fetch
+    await expect(syncNow(config, phone, hang)).rejects.toThrow('一直没有回应')
+    expect(aborted).toBe(true)
+    await expect(checkRemote(config, phone, hang)).rejects.toThrow('一直没有回应')
+    const halfway = (async () => ({ ok: true, status: 200, json: () => never })) as unknown as typeof fetch
+    await expect(syncNow(config, phone, halfway)).rejects.toThrow('一直没有回应')
+
+    // 其实已经写进 GitHub，只是回应丢了。
+    const lost = (async (url: string, init?: RequestInit) => {
+      const response = await github.fetcher(url, init)
+      return init?.method === 'PUT' ? never : response
+    }) as typeof fetch
+    await expect(syncNow(config, phone, lost)).rejects.toThrow('一直没有回应')
+    expect(github.store.puts).toBe(1)
+    expect(await phone.entries.count()).toBe(1)
+    await syncNow(config, phone, github.fetcher)
+    await syncNow(config, laptop, github.fetcher)
+    expect(await laptop.entries.count()).toBe(1)
+    expect(await localChanges(config, phone)).toBeUndefined()
+  })
+
+  it('断网时用中文说明，不改本机', async () => {
+    const offline = (async () => { throw new TypeError('Failed to fetch') }) as typeof fetch
+    await expect(syncNow(config, phone, offline)).rejects.toThrow('连不上 GitHub')
   })
 })
 

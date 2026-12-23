@@ -1,11 +1,12 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
 // 假 GitHub：拦截 api.github.com 的 Contents API，两台「设备」（两个浏览器上下文）共用一个文件。
-const remote = { sha: '', text: '', tokens: new Set<string>(), expired: false }
+const remote = { sha: '', text: '', tokens: new Set<string>(), expired: false, hang: false }
 
 async function device(context: BrowserContext) {
   await context.route('https://api.github.com/**', async route => {
     const request = route.request()
+    if (remote.hang) return
     expect(request.url()).toContain('/repos/linzi126/zhanggao-data/contents/kotoba-sync.json')
     if (request.headers().authorization !== 'Bearer github_pat_e2e_token' || remote.expired) return route.fulfill({ status: 401, body: '{}' })
     remote.tokens.add(request.headers().authorization ?? '')
@@ -120,4 +121,40 @@ test('GitHub 同步：连接一次；改动后提示上传；另一台扫码连�
   expect(await phone.evaluate(() => localStorage.getItem('kotoba-github-sync'))).toBeNull()
   await phone.goto('/#/library')
   await expect(phone.locator('.entry-row')).toHaveCount(1)
+})
+
+test('GitHub 不回应时同步不会一直卡住：马上有反应，超时后说明，恢复后能重试', async ({ browser }) => {
+  Object.assign(remote, { sha: '', text: '', expired: false, hang: false })
+  const page = await device(await browser.newContext())
+  await page.goto('/#/settings')
+  const section = page.getByRole('region', { name: 'GitHub 同步' })
+  const now = section.getByRole('button', { name: '立即同步' })
+  await section.getByLabel('访问令牌，或另一台手机的同步链接').fill('github_pat_e2e_token')
+  await section.getByRole('button', { name: '连接', exact: true }).click()
+  await expect(now).toBeEnabled()
+
+  // 启动检查卡住时点「立即同步」：不等它，直接同步成功。
+  remote.hang = true
+  const stuck = page.waitForRequest('https://api.github.com/**')
+  await page.reload()
+  await stuck
+  remote.hang = false
+  await now.click()
+  await expect(section.getByRole('status').first()).toContainText('已是最新', { timeout: 3000 })
+
+  // 一直没有回应：先显示正在同步，到时间后说明原因，恢复后重试成功。
+  await page.clock.install()
+  await add(page, '予約', '预约')
+  await page.clock.runFor(3000)
+  await page.goto('/#/')
+  const prompt = page.getByRole('status', { name: '同步提示' })
+  remote.hang = true
+  await prompt.getByRole('button', { name: '上传' }).click()
+  await expect(prompt.getByRole('button', { name: '正在同步…' })).toBeDisabled()
+  await page.clock.runFor(21_000)
+  await expect(prompt.getByRole('alert')).toContainText('GitHub 一直没有回应')
+  remote.hang = false
+  await prompt.getByRole('button', { name: '重试' }).click()
+  await expect(prompt).toHaveCount(0)
+  expect(saved()).toEqual(['予約'])
 })

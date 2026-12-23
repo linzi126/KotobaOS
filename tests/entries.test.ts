@@ -113,9 +113,12 @@ describe('批量补中文', () => {
 describe('设置', () => {
   it('偏好设置（含场景数组）可以写入并重新读取', async () => {
     const { loadPreferences, preferences, savePreferences } = await import('../src/data/settings')
+    await db.settings.put({ id: 'preferences', value: { speech: 'google' } })
     await savePreferences({ dailyNew: 3, lastSceneIds: ['s-a', 's-b'] }, db)
     Object.assign(preferences, { dailyNew: 10, lastSceneIds: [] })
     await loadPreferences(db)
+    // 没有读到已保存的设置就修改，也不丢其他设置。
+    expect(preferences.speech).toBe('google')
     expect(preferences.dailyNew).toBe(3)
     expect(preferences.lastSceneIds).toEqual(['s-a', 's-b'])
   })

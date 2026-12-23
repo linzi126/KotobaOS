@@ -18,6 +18,10 @@
     <main id="main" ref="main" tabindex="-1">
       <PwaUpdate /><UpdateNotice /><SyncPrompt />
       <p v-if="loadError" class="notice error" role="alert">{{ loadError }}</p>
+      <div v-else-if="loadSlow" class="notice error" role="alert">
+        <p>手机里的词库还没读出来，可能正被另一个打开的页面占用。读到后会自动显示；如果一直这样，请关掉其他ことば帖页面，再重新打开。不要清除网站数据。</p>
+        <button type="button" @click="reopen">重新打开</button>
+      </div>
       <RouterView :key="route.path" />
     </main>
   </div>
@@ -31,12 +35,13 @@ import PwaUpdate from './components/PwaUpdate.vue'
 import SyncPrompt from './components/SyncPrompt.vue'
 import UpdateNotice from './components/UpdateNotice.vue'
 import { isDue } from './data/srs'
-import { entries, loadError, now } from './store'
+import { entries, loadError, loadSlow, now } from './store'
 import { theme } from './theme'
 
 const logo = import.meta.env.BASE_URL + 'kotobacho-icon-192.png'
 const route = useRoute()
 const main = ref<HTMLElement>()
+const reopen = () => window.location.reload()
 const tabs: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: '场景', icon: 'map' },
   { to: '/read?tab=featured', label: '读物', icon: 'book' },

@@ -124,6 +124,28 @@ function encodeBase64(text: string) {
   return btoa(binary)
 }
 
+// 等待上限：GitHub 不回应时要结束等待，否则后面的同步全都排不上。传全文的给慢网络多留时间。
+export const syncTimeouts = { check: 20_000, transfer: 60_000 }
+/** 发请求并读完内容，超时就中断。连不上和超时都说明原因。 */
+async function request<T>(fetcher: Fetch, url: string, init: RequestInit, limit: number, read: (response: Response) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new SyncError('GitHub 一直没有回应，可能是网络不稳定，请重试。本机数据不受影响。', 0))
+      controller.abort()
+    }, limit)
+  })
+  const work = (async () => {
+    let response: Response
+    try { response = await fetcher(url, { ...init, signal: controller.signal }) }
+    catch { throw new SyncError('连不上 GitHub，请检查网络后重试。本机数据不受影响。', 0) }
+    return read(response)
+  })()
+  try { return await Promise.race([work, timeout]) }
+  finally { clearTimeout(timer) }
+}
+
 /** 内容和 knownSha 相同时不下载全文（text 为空）。 */
 async function readRemote(config: SyncConfig, fetcher: Fetch, knownSha?: string): Promise<{ sha: string; text: string } | undefined> {
   const delegated = config.auth === 'project'
@@ -131,18 +153,22 @@ async function readRemote(config: SyncConfig, fetcher: Fetch, knownSha?: string)
   const url = delegated ? projectSyncUrl + '/v1/file' : api(config) + (config.branch ? '?ref=' + encodeURIComponent(config.branch) : '')
   const authorization = { Authorization: 'Bearer ' + config.token }
   const options = { cache: 'no-store', redirect: 'error' } as const
-  const response = await fetcher(url, { ...options, headers: delegated ? authorization : headers(config) })
-  if (response.status === 404) return undefined
-  if (!response.ok) throw explain(response.status, '读取', config)
-  const body = await response.json() as { sha: string; content?: string; encoding?: string }
+  const body = await request(fetcher, url, { ...options, headers: delegated ? authorization : headers(config) }, syncTimeouts.check, async response => {
+    if (response.status === 404) return undefined
+    if (!response.ok) throw explain(response.status, '读取', config)
+    return await response.json() as { sha: string; content?: string; encoding?: string }
+  })
+  if (!body) return undefined
   if (delegated && !/^[a-f0-9]{40}$/u.test(body.sha ?? '')) throw new Error('同步目标没有指向普通文件。')
   if (knownSha && body.sha === knownSha) return { sha: body.sha, text: '' }
   if (body.encoding === 'base64' && typeof body.content === 'string') return { sha: body.sha, text: decodeBase64(body.content) }
   // 超过 1 MB 的文件要单独取原文。
-  const raw = await fetcher(delegated ? url + '/raw' : url,
-    { ...options, headers: delegated ? authorization : headers(config, 'application/vnd.github.raw') })
-  if (!raw.ok) throw explain(raw.status, '读取', config)
-  return { sha: body.sha, text: await raw.text() }
+  const text = await request(fetcher, delegated ? url + '/raw' : url,
+    { ...options, headers: delegated ? authorization : headers(config, 'application/vnd.github.raw') }, syncTimeouts.transfer, async raw => {
+      if (!raw.ok) throw explain(raw.status, '读取', config)
+      return raw.text()
+    })
+  return { sha: body.sha, text }
 }
 
 class Conflict extends Error {}
@@ -151,15 +177,16 @@ async function writeRemote(config: SyncConfig, text: string, sha: string | undef
   const delegated = config.auth === 'project'
   if (delegated && !projectSyncUrl) throw new Error('GitHub 登录服务尚未接入。')
   const authorization = delegated ? { Authorization: 'Bearer ' + config.token } : headers(config)
-  const response = await fetcher(delegated ? projectSyncUrl + '/v1/file' : api(config), {
+  return request(fetcher, delegated ? projectSyncUrl + '/v1/file' : api(config), {
     method: 'PUT',
     redirect: 'error',
     headers: { ...authorization, 'Content-Type': 'application/json' },
     body: JSON.stringify({ content: encodeBase64(text), ...(!delegated ? { message, ...(config.branch ? { branch: config.branch } : {}) } : {}), ...(sha ? { sha } : {}) }),
+  }, syncTimeouts.transfer, async response => {
+    if (response.status === 409 || response.status === 422) throw new Conflict()
+    if (!response.ok) throw explain(response.status, '保存', config)
+    return ((await response.json()) as { content: { sha: string } }).content.sha
   })
-  if (response.status === 409 || response.status === 422) throw new Conflict()
-  if (!response.ok) throw explain(response.status, '保存', config)
-  return ((await response.json()) as { content: { sha: string } }).content.sha
 }
 
 // —— 合并 ——
@@ -191,7 +218,8 @@ async function applyRemote(backup: Backup, deleted: Tombstones, database: Kotoba
   // 新设备自带的默认场景时间总是比 GitHub 上的新。第一次同步时，没动过的默认场景让位给已有的数据。
   const seeded = new Set(defaultScenes.map(scene => sceneIdFor(scene.tag)))
   const localStamp = (name: Table, row: Row) => first && name === 'scenes' && seeded.has(row.id) && stamp(row) === row.createdAt ? '' : stamp(row)
-  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
+  // 只检查时不申请写入，免得挡住其他页面。
+  return database.transaction(dry ? 'r' : 'rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const undo: SyncUndo = { at: now, added: empty(() => []), replaced: empty(() => []), removed: empty(() => []) }
     const result = { added: 0, updated: 0, removed: 0 }
     for (const name of tables) {
