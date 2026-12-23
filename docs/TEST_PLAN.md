@@ -29,6 +29,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/reader.test.ts`、`tests/e2e/reader.spec.ts` | 场景读物：用随应用发布的词典取例句、过滤杂质、读音不同不混用、变形高亮；新收录自动加入、隐藏中文、断网可读、手机宽度 |
 | `tests/e2e/core.spec.ts` | 场景地图（有收录 / 全部切换）、收录、草稿、复习、演练、自动整理、AI 聊天补全（含一键粘贴替换回复）、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联、首页「今天」入口 |
 | `tests/dictation.test.ts`、`tests/e2e/dictation.spec.ts` | 单词听写：判断对错、错音说明、出题顺序；完整一轮、写错重听并进复习、朗读关闭或失败（语音为替身） |
+| `tests/kana-index.test.ts`、`tests/e2e/kana-index.spec.ts` | 五十音索引：归段、定位；触屏点按和滑动、返回原位、键盘、搜索后定位 |
 | `tests/e2e/startup.spec.ts` | 启动不白屏：数据库没有响应或被另一个页面占用、主程序下载失败或很慢 |
 | `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：填错令牌、连接、扫码链接、提示上传和更新、稍后、直接同步、令牌失效后重连、断开；GitHub 不回应时超时、重试 |
 | `tests/repository-sync-service.test.mjs` | 通过模拟 GitHub 测试项目同步服务的账号限制、OAuth 回调、令牌续期、冲突和会话撤销 |
