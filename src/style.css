@@ -436,6 +436,25 @@ p .speak .icon-button { margin-block: -.6rem; }
 .missed-list li + li { border-top: 1px solid var(--line); }
 .missed-list .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* —— 词库：隐藏中文、连续朗读 —— */
+.list-tools { display: flex; align-items: center; gap: .5rem; margin: 0 0 .7rem; flex-wrap: wrap; }
+.list-tools p { flex: 1; min-width: 4rem; margin: 0; }
+.entry-main { flex: 1; min-width: 0; }
+.meaning-mask { display: block; width: min(100%, 11rem); min-height: 1.9rem; margin-top: .3rem; padding: .1rem .6rem; border-radius: 6px; background: var(--surface-3); color: var(--ink-2); font-size: .92rem; text-align: left; }
+.meaning-mask.peeked, .meaning-mask.peeked:hover:not(:disabled) { width: auto; max-width: 100%; padding-left: 0; background: none; }
+.player { min-height: min(24rem, 52vh); align-items: center; justify-content: center; text-align: center; touch-action: pan-y; user-select: none; -webkit-user-select: none; position: relative; overflow: hidden; }
+.player .reading { min-height: 1.6em; margin: 0; color: var(--muted); font-size: 1.1rem; }
+.player .target.long { font-size: 1.6rem; }
+.player-meaning { min-height: 4.6rem; margin-top: .8rem; display: grid; place-items: center; font-size: 1.25rem; }
+.player-gap { position: absolute; inset: auto 0 0; height: 4px; background: var(--accent); transform-origin: left; animation: player-gap linear both; }
+@keyframes player-gap { from { transform: scaleX(1) } to { transform: scaleX(0) } }
+.player-controls { display: flex; align-items: center; justify-content: center; gap: 1.4rem; margin: 1.1rem 0; }
+.player-controls button { width: 3.4rem; height: 3.4rem; padding: 0; border-radius: 50%; }
+.player-controls .play { width: 4.4rem; height: 4.4rem; }
+.player-controls .icon { width: 1.7rem; height: 1.7rem; }
+.player-options { max-width: 44rem; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3rem 1.1rem; }
+.player-options select { width: auto; min-height: 2.5rem; }
+
 /* —— 收录确认卡 —— */
 .draft-head { display: flex; align-items: flex-start; gap: .2rem; }
 .draft-text { font: 600 1.6rem/1.4 var(--mincho); margin: 0; overflow-wrap: anywhere; }
