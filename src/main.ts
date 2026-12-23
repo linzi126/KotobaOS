@@ -20,6 +20,7 @@ const router = createRouter({
     { path: '/add', component: () => import('./views/Add.vue') },
     { path: '/review', component: () => import('./views/Review.vue') },
     { path: '/dictation', component: () => import('./views/Dictation.vue') },
+    { path: '/listen', component: () => import('./views/Listen.vue') },
     { path: '/library', component: () => import('./views/Library.vue') },
     { path: '/jlpt', component: () => import('./views/Jlpt.vue') },
     { path: '/scene/:id', component: () => import('./views/SceneView.vue') },
