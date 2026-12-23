@@ -3,12 +3,19 @@ import { computed, ref, watch } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import MasteryBar from '../components/MasteryBar.vue'
 import SceneMark from '../components/SceneMark.vue'
+import SearchBox from '../components/SearchBox.vue'
+import SearchHits from '../components/SearchHits.vue'
 import { db } from '../data/db'
 import { todayCounts } from '../data/review'
 import { emptyStats, groupScenes } from '../data/scenes'
+import { searchEntries } from '../data/search'
 import { backupOverdue, preferences } from '../data/settings'
+import { useSearchQuery } from '../search-query'
 import { syncConfig } from '../sync-runner'
 import { entries, loaded, now, scenes, stats } from '../store'
+
+const query = useSearchQuery()
+const hits = computed(() => searchEntries(entries.value, query.value))
 
 const today = ref<{ due: number; fresh: number }>()
 watch([entries, now], async () => { today.value = await todayCounts(preferences.dailyNew) }, { immediate: true })
@@ -41,6 +48,13 @@ function hideMigration() {
     </div>
   </header>
 
+  <SearchBox v-if="entries.length" v-model="query" class="home-search" />
+  <template v-if="entries.length && query.trim()">
+    <SearchHits :hits="hits.slice(0, 20)" :query="query" />
+    <p v-if="hits.length > 20"><RouterLink class="quiet-link" :to="{ path: '/library', query: { q: query } }">查看全部 {{ hits.length }} 条</RouterLink></p>
+  </template>
+
+  <template v-else>
   <section v-if="migration && !migrationHidden" class="card banner" role="status">
     <div>
       <h2>已迁移旧版词库</h2>
@@ -99,4 +113,5 @@ function hideMigration() {
     </div>
     <p><RouterLink class="quiet-link" to="/scenes"><AppIcon name="plus" />新建或整理场景</RouterLink></p>
   </section>
+  </template>
 </template>

@@ -1,5 +1,6 @@
 import { db } from './db'
 import { entrySchema, type Entry, type EntryKind } from './schema'
+import { searchEntries } from './search'
 import { normalized } from './search-keys'
 import { mastery, newCard, type Mastery } from './srs'
 
@@ -164,16 +165,14 @@ export type EntryFilter = { query?: string; sceneId?: string; mastery?: Mastery 
 export type EntrySort = 'recent' | 'due' | 'text'
 
 export function filterEntries(entries: Entry[], filter: EntryFilter, sort: EntrySort = 'recent') {
-  const query = normalized(filter.query?.trim() ?? '')
+  const matched = filter.query?.trim() ? new Set(searchEntries(entries, filter.query).map(hit => hit.entry)) : undefined
   const result = entries.filter(entry => {
+    if (matched && !matched.has(entry)) return false
     if (filter.sceneId === '-') { if (entry.sceneIds.length) return false }
     else if (filter.sceneId && !entry.sceneIds.includes(filter.sceneId)) return false
     if (filter.mastery && mastery(entry.card) !== filter.mastery) return false
     if (filter.kind && entry.kind !== filter.kind) return false
-    if (filter.starred && !entry.starred) return false
-    if (!query) return true
-    return [entry.text, entry.reading, entry.meaning, entry.example, entry.exampleMeaning, entry.note, entry.source]
-      .some(value => normalized(value).includes(query))
+    return !filter.starred || entry.starred
   })
   const order: Record<EntrySort, (a: Entry, b: Entry) => number> = {
     recent: (a, b) => b.createdAt.localeCompare(a.createdAt),
