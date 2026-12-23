@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import EntryRow from '../components/EntryRow.vue'
 import SearchBox from '../components/SearchBox.vue'
 import SearchHits from '../components/SearchHits.vue'
 import { filterEntries, type EntrySort } from '../data/entries'
+import { listenOptions, setListenList } from '../data/listen'
 import { groupScenes } from '../data/scenes'
 import { entryKinds, kindLabels, type EntryKind } from '../data/schema'
 import { searchEntries } from '../data/search'
@@ -32,6 +33,13 @@ const results = computed(() => filterEntries(entries.value, {
 const searching = computed(() => Boolean(query.value.trim()) && sort.value === 'recent')
 const hits = computed(() => searching.value ? searchEntries(results.value, query.value) : [])
 watch([query, sceneId, level, kind, starred, sort], () => { limit.value = 50 })
+// 把现在看到的列表按同样的顺序连续朗读，没有展开的也算。
+const router = useRouter()
+function listen() {
+  setListenList((searching.value ? hits.value.map(hit => hit.entry) : results.value).map(entry => entry.id),
+    JSON.stringify([query.value.trim(), sceneId.value, level.value, kind.value, starred.value, sort.value]))
+  void router.push('/listen')
+}
 const filtered = computed(() => Boolean(query.value || sceneId.value || level.value || kind.value || starred.value))
 function clear() { query.value = ''; sceneId.value = ''; level.value = ''; kind.value = ''; starred.value = false }
 </script>
@@ -73,11 +81,17 @@ function clear() { query.value = ''; sceneId.value = ''; level.value = ''; kind.
     </div>
   </section>
 
+  <div class="list-tools">
   <p class="muted small" role="status">{{ results.length }} 条<template v-if="filtered"> · <button type="button" class="link" @click="clear">清除筛选</button></template></p>
+    <template v-if="results.length">
+      <button type="button" class="ghost small" :aria-pressed="listenOptions.hideMeaning" @click="listenOptions.hideMeaning = !listenOptions.hideMeaning"><AppIcon :name="listenOptions.hideMeaning ? 'eye' : 'eyeOff'" />{{ listenOptions.hideMeaning ? '显示中文' : '隐藏中文' }}</button>
+      <button type="button" class="ghost small" @click="listen"><AppIcon name="play" />连续朗读</button>
+    </template>
+  </div>
   <p v-if="loaded && !entries.length" class="empty">词库还是空的。<RouterLink to="/add">收录第一条表达</RouterLink>，或从 <RouterLink to="/jlpt">JLPT 词库</RouterLink> 挑单词。</p>
-  <SearchHits v-if="searching && entries.length" :hits="hits.slice(0, limit)" :query="query" />
+  <SearchHits v-if="searching && entries.length" :hits="hits.slice(0, limit)" :query="query" :hide-meaning="listenOptions.hideMeaning" />
   <ul v-else class="entry-list">
-    <EntryRow v-for="entry in results.slice(0, limit)" :key="entry.id" :entry="entry" show-scenes />
+    <EntryRow v-for="entry in results.slice(0, limit)" :key="entry.id" :entry="entry" show-scenes :hide-meaning="listenOptions.hideMeaning" />
   </ul>
   <div v-if="results.length > limit" class="actions"><button type="button" class="ghost" @click="limit += 100">显示更多（还有 {{ results.length - limit }} 条）</button></div>
 </template>

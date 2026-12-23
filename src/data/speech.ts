@@ -12,8 +12,17 @@ export function pickJapaneseVoice(voices: SpeechSynthesisVoice[]) {
   return japanese.find(voice => voice.localService) ?? japanese[0]
 }
 
-export function googleTtsUrl(text: string) {
-  return 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ja&q=' + encodeURIComponent(text)
+export type SpeechLanguage = 'ja' | 'zh'
+export function pickChineseVoice(voices: SpeechSynthesisVoice[]) {
+  // 粤语不算；优先普通话，再优先本机语音。
+  const chinese = voices.filter(voice => /^(?:zh|cmn)([-_]|$)/iu.test(voice.lang) && !/hk|yue/iu.test(voice.lang))
+  const mainland = chinese.filter(voice => /cn|hans/iu.test(voice.lang))
+  const list = mainland.length ? mainland : chinese
+  return list.find(voice => voice.localService) ?? list[0]
+}
+
+export function googleTtsUrl(text: string, language: SpeechLanguage = 'ja') {
+  return 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + (language === 'zh' ? 'zh-CN' : 'ja') + '&q=' + encodeURIComponent(text)
 }
 
 /** Google 在线朗读单次最多约 200 字，按句读切分。 */
@@ -46,15 +55,21 @@ export async function systemVoice() {
   return pickJapaneseVoice(await voices())
 }
 
-let current: HTMLAudioElement | undefined
+// 只用一个播放器：苹果手机只允许点过的播放器继续播，连续朗读时换新的会被拦下。
+let player: HTMLAudioElement | undefined
+let settle: (() => void) | undefined
 let generation = 0
 
 export function stopSpeaking() {
   generation++
-  current?.pause()
-  current = undefined
+  player?.pause()
+  settle?.()
+  settle = undefined
   if ('speechSynthesis' in window) speechSynthesis.cancel()
 }
+
+/** 现在这一次朗读的编号；按钮消失时用来确认还是不是自己放的。 */
+export const speechRun = () => generation
 
 function speakSystem(text: string, voice: SpeechSynthesisVoice, rate: number) {
   return new Promise<void>((resolve, reject) => {
@@ -68,35 +83,43 @@ function speakSystem(text: string, voice: SpeechSynthesisVoice, rate: number) {
   })
 }
 
-async function speakGoogle(text: string, rate: number) {
+async function speakGoogle(text: string, rate: number, language: SpeechLanguage) {
   const run = generation
   for (const chunk of splitForTts(text)) {
     if (run !== generation) return
-    const audio = new Audio(googleTtsUrl(chunk))
-    audio.playbackRate = rate
-    current = audio
+    const audio = player ??= new Audio()
     await new Promise<void>((resolve, reject) => {
+      settle = resolve
       audio.onended = () => resolve()
       audio.onerror = () => reject(new Error(navigator.onLine === false ? '当前离线，Google 在线朗读不可用。' : 'Google 在线朗读加载失败，请检查网络。'))
-      audio.onpause = () => { if (run !== generation) resolve() }
-      audio.play().catch(() => reject(new Error('浏览器阻止了播放，请再点一次播放。')))
+      audio.src = googleTtsUrl(chunk, language)
+      audio.playbackRate = rate
+      audio.play().catch((error: unknown) => {
+        // 停止或换下一个时的中断不算失败；加载失败由 onerror 说明。
+        if (run !== generation) resolve()
+        else if (error instanceof DOMException && error.name === 'NotAllowedError') reject(new Error('浏览器阻止了播放，请再点一次播放。'))
+        else setTimeout(() => reject(new Error('Google 在线朗读加载失败，请检查网络。')), 300)
+      })
     })
   }
 }
 
-/** 朗读日语。返回实际使用的引擎；两种方式都不可用时抛出说明原因的错误。 */
-export async function speak(text: string, mode: SpeechMode, rate = 0.9): Promise<Engine> {
+/** 朗读日语（或中文）。返回实际使用的引擎；两种方式都不可用时抛出说明原因的错误。 */
+export async function speak(text: string, mode: SpeechMode, rate = 0.9, language: SpeechLanguage = 'ja'): Promise<Engine> {
   if (!text.trim()) throw new Error('没有可朗读的内容。')
   if (mode === 'off') throw new Error('朗读已在设置中关闭。')
   stopSpeaking()
+  const run = generation
   if (mode !== 'google') {
-    const voice = await systemVoice()
+    const voice = language === 'zh' ? pickChineseVoice(await voices()) : await systemVoice()
+    if (run !== generation) return 'system'
     if (voice) {
       await speakSystem(text, voice, rate)
       return 'system'
     }
+    if (mode === 'system' && language === 'zh') throw new Error('这台设备没有中文语音。')
     if (mode === 'system') throw new Error('这台设备没有日语语音。安卓：设置 → 文字转语音 → 安装 Google 语音引擎的日语数据；iPhone：设置 → 辅助功能 → 朗读内容 → 声音 → 日语。')
   }
-  await speakGoogle(text, rate)
+  await speakGoogle(text, rate, language)
   return 'google'
 }

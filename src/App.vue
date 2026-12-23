@@ -49,7 +49,7 @@ const tabs: { to: string; label: string; icon: IconName }[] = [
   { to: '/review', label: '复习', icon: 'review' },
   { to: '/library', label: '词库', icon: 'library' },
 ]
-const owners: Record<string, string> = { scene: '/', drill: '/', dictation: '/review', read: '/read?tab=featured', scenes: '/', entry: '/library', jlpt: '/library', inbox: '/settings' }
+const owners: Record<string, string> = { scene: '/', drill: '/', dictation: '/review', read: '/read?tab=featured', scenes: '/', entry: '/library', jlpt: '/library', listen: '/library', inbox: '/settings' }
 function isActive(path: string) {
   const first = route.path.split('/')[1] ?? ''
   return (owners[first] ?? '/' + first) === path
