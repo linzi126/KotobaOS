@@ -146,7 +146,7 @@ test('自动整理（离线）：多行输入，自动推测场景，确认卡�
   await expect(page.getByText('麻烦结账')).toBeVisible()
 
   await page.goto('/#/library')
-  await page.getByLabel('搜索').fill('记录')
+  await page.getByLabel('搜索', { exact: true }).fill('记录')
   await expect(page.locator('.entry-row')).toHaveCount(1)
   await page.getByRole('link', { name: /議事録/ }).click()
   // 词条页默认是卡片，点「编辑」才出现表单；保存后回到卡片。
