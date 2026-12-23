@@ -41,7 +41,7 @@ window.addEventListener('vite:preloadError', event => {
   if (reloadForMissingChunk()) event.preventDefault()
 })
 
-async function boot() {
+async function prepare() {
   try {
     clearStoredApiKey()
     // 旧版日语解释的缓存（ja-XX.json）已换成 word-XXX.json。
@@ -51,9 +51,14 @@ async function boot() {
     const { dropEnglish } = await import('./data/entries')
     await dropEnglish()
   } catch { /* 读取失败时界面会显示错误说明 */ }
+}
+async function boot() {
+  const prepared = prepare()
+  // 数据库可能被其他页面占着，迟迟没有回应。最多等一会儿，界面一定要出来，不能白屏。
+  await Promise.race([prepared, new Promise(resolve => setTimeout(resolve, 2000))])
   startStore()
-  startAutoSync()
   createApp(App).use(router).mount('#app')
   rememberVersion()
+  void prepared.then(startAutoSync)
 }
 void boot()

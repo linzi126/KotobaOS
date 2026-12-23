@@ -5,6 +5,8 @@ import { isDue, mastery, type Mastery } from './srs'
 
 /** 第一次打开时放入默认场景。只执行一次，之后用户删除的场景不会再出现。 */
 export async function ensureDefaultScenes(database = db, now = new Date()) {
+  // 每次启动都会调用：先只读检查，不和其他页面抢写入。
+  if (await database.settings.get('scenes-seeded')) return
   await database.transaction('rw', [database.scenes, database.settings], async () => {
     if (await database.settings.get('scenes-seeded')) return
     const existing = await database.scenes.toArray()

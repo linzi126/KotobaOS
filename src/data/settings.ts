@@ -25,7 +25,13 @@ export async function loadPreferences(database = db) {
 export async function savePreferences(changes: Partial<Preferences>, database = db) {
   Object.assign(preferences, changes)
   // 先转成普通对象：Vue 的响应式数组无法直接存入 IndexedDB。
-  await database.settings.put({ id: 'preferences', value: JSON.parse(JSON.stringify(preferences)) })
+  // 以已保存的为底：启动时还没读到设置就修改，也不会用默认值盖掉其他设置。
+  const saved = JSON.parse(JSON.stringify(changes)) as Partial<Preferences>
+  await database.transaction('rw', database.settings, async () => {
+    const row = await database.settings.get('preferences')
+    await database.settings.put({ id: 'preferences', value: { ...preferencesSchema.parse(row?.value ?? {}), ...saved } })
+  })
+  Object.assign(preferences, saved)
 }
 
 // 旧版本曾把 Anthropic API Key 存在本机（kotoba-ai）。API 补全已移除，启动时清掉，不再保留密钥。

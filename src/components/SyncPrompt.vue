@@ -12,11 +12,12 @@ const visible = computed(() => syncPrompt.value && !/^\/(review|dictation|drill|
   <section v-if="visible && syncPrompt" class="card banner sync-prompt" role="status" aria-label="同步提示">
     <div class="grow">
       <h2>{{ syncPrompt.title }}</h2>
-      <p class="muted">{{ syncPrompt.text }}</p>
+      <p v-if="syncStatus.state === 'error' && !syncPrompt.expired" class="miss" role="alert">{{ syncStatus.message }}</p>
+      <p v-else class="muted">{{ syncPrompt.text }}</p>
     </div>
     <div class="actions">
       <RouterLink v-if="syncPrompt.expired" class="button primary" to="/settings#sync">重新连接</RouterLink>
-      <button v-else type="button" class="primary" :disabled="syncStatus.state === 'syncing'" @click="runSync">{{ syncStatus.state === 'syncing' ? '正在同步…' : syncPrompt.action }}</button>
+      <button v-else type="button" class="primary" :disabled="syncStatus.state === 'syncing'" @click="runSync">{{ syncStatus.state === 'syncing' ? '正在同步…' : syncStatus.state === 'error' ? '重试' : syncPrompt.action }}</button>
       <button type="button" class="ghost" @click="dismissPrompt">稍后</button>
     </div>
   </section>
