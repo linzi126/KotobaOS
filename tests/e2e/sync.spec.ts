@@ -149,8 +149,11 @@ test('GitHub 不回应时同步不会一直卡住：马上有反应，超时后�
   await page.goto('/#/')
   const prompt = page.getByRole('status', { name: '同步提示' })
   remote.hang = true
+  // 等请求真的发出去再拨快时钟，否则等待还没开始计时。
+  const sent = page.waitForRequest('https://api.github.com/**')
   await prompt.getByRole('button', { name: '上传' }).click()
   await expect(prompt.getByRole('button', { name: '正在同步…' })).toBeDisabled()
+  await sent
   await page.clock.runFor(21_000)
   await expect(prompt.getByRole('alert')).toContainText('GitHub 一直没有回应')
   remote.hang = false
