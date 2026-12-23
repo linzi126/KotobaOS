@@ -357,28 +357,6 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 .entry-meaning { flex-basis: 100%; color: var(--ink-2); font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-row .scene-chips { gap: .1rem .6rem; }
 .entry-row .chip.small { padding: 0; background: none; color: var(--muted); font-size: .78rem; }
-/* 五十音分段和右侧索引（词库） */
-.kana-book { overflow-anchor: none; }
-.kana-book section { scroll-margin-top: env(safe-area-inset-top); }
-.kana-rows { background: var(--surface); border-radius: var(--radius); overflow: hidden; }
-.kana-rows .entry-list { border-radius: 0; }
-.kana-rows .entry-list + .entry-list { border-top: 1px solid var(--line); }
-.kana-book h2 { position: sticky; top: env(safe-area-inset-top); z-index: 5; margin: 0; box-shadow: 0 calc(-1 * env(safe-area-inset-top)) 0 var(--bg); padding: .55rem .2rem .4rem; background: var(--bg); color: var(--muted); font: 600 1.05rem/1.4 var(--mincho); }
-.kana-index {
-  position: fixed; z-index: 15; right: .5rem; top: 50%; transform: translateY(-50%); height: min(70vh, 32rem); width: 2rem;
-  display: flex; flex-direction: column; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer;
-}
-.kana-index button { flex: 1 1 0; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--accent); font: 600 .92rem/1 var(--mincho); }
-.kana-index button.none { color: var(--muted); opacity: .55; }
-.kana-index button.on { background: var(--accent-soft); }
-.kana-bubble {
-  position: absolute; right: 3rem; transform: translateY(-50%); display: grid; place-items: center; width: 4rem; height: 4rem; border-radius: 50%;
-  background: var(--accent); color: var(--on-accent); font: 600 2rem/1 var(--mincho); pointer-events: none;
-}
-@media (max-width: 720px) {
-  .kana-index { right: 0; top: auto; bottom: calc(4.4rem + env(safe-area-inset-bottom)); transform: none; height: min(58vh, 27rem); }
-  .kana-book, .entry-list.beside-index { margin-right: .85rem; }
-}
 .filters { display: grid; gap: .7rem; margin-bottom: .8rem; }
 .search-row { display: flex; gap: .6rem; }
 .search-row > button { flex: none; }
