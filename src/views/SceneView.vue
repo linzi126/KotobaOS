@@ -7,7 +7,7 @@ import { filterEntries } from '../data/entries'
 import { canDictate } from '../data/dictation'
 import { emptyStats } from '../data/scenes'
 import { mastery, masteryLabels, masteryOrder } from '../data/srs'
-import { normalized } from '../data/search-keys'
+import { searchEntries, searchRank } from '../data/search'
 import { preferences } from '../data/settings'
 import { entries, loaded, sceneById, stats } from '../store'
 
@@ -19,9 +19,8 @@ const list = computed(() => filterEntries(entries.value, { sceneId: id }, 'text'
 const canListen = computed(() => list.value.some(canDictate))
 const filter = ref('')
 const shown = computed(() => {
-  const key = normalized(filter.value.trim())
-  if (!key) return list.value
-  return list.value.filter(entry => [entry.text, entry.reading, entry.meaning].some(value => normalized(value).includes(key)))
+  if (!filter.value.trim()) return list.value
+  return searchEntries(list.value, filter.value).filter(hit => hit.rank < searchRank.mention).map(hit => hit.entry)
 })
 // 还没学会的排在前面。
 const sections = computed(() => [...masteryOrder].reverse().map(level => ({
@@ -55,7 +54,7 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
 
     <p v-if="loaded && !list.length" class="empty">这个场景还没有表达。下次在{{ scene.name }}遇到不会的日语，就收录到这里。</p>
     <template v-else>
-      <input v-model="filter" type="search" class="search scene-filter" placeholder="在这个场景里搜索…" aria-label="在这个场景里搜索">
+      <input :value="filter" type="search" autocapitalize="off" autocorrect="off" @input="filter = ($event.target as HTMLInputElement).value" class="search scene-filter" placeholder="在这个场景里搜索…" aria-label="在这个场景里搜索">
     </template>
     <section v-for="section in sections" :key="section.level" class="wgroup" :class="'g-' + section.level">
       <h2><span class="dot" :class="'m-' + section.level"></span>{{ masteryLabels[section.level] }}<span class="count-pill">{{ section.items.length }}</span></h2>
