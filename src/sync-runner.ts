@@ -48,6 +48,19 @@ function enqueue<T>(work: () => Promise<T>): Promise<T> {
   return next
 }
 
+// 用户点了同步就不再等后台检查，直接让它停下。
+let background: AbortController | undefined
+function cancellableFetch(cancel: AbortSignal): typeof fetch {
+  return (input, init) => {
+    const controller = new AbortController()
+    for (const signal of [cancel, init?.signal]) {
+      if (signal?.aborted) controller.abort()
+      else signal?.addEventListener('abort', () => controller.abort(), { once: true })
+    }
+    return fetch(input, { ...init, signal: controller.signal })
+  }
+}
+
 async function sync(config: SyncConfig) {
   syncStatus.state = 'syncing'
   const result = await syncNow(config)
@@ -60,14 +73,18 @@ async function sync(config: SyncConfig) {
 }
 
 export function runSync(): Promise<void> {
+  if (!syncConfig.value) return Promise.resolve()
+  background?.abort()
+  syncStatus.state = 'syncing'
   return enqueue(async () => {
-    if (!syncConfig.value) return
+    if (!syncConfig.value) { syncStatus.state = 'idle'; return }
     try { await sync(syncConfig.value) } catch (error) { fail(error) }
   })
 }
 
 /** 先真正同步成功一次，再记住令牌：填错的令牌不会留在本机。 */
 export function connectSync(config: SyncConfig): Promise<void> {
+  background?.abort()
   return enqueue(async () => {
     try {
       const next = { ...config, silent: syncConfig.value?.silent }
@@ -81,6 +98,7 @@ export function connectSync(config: SyncConfig): Promise<void> {
   })
 }
 export function disconnectSync(): Promise<void> {
+  background?.abort()
   return enqueue(async () => {
     syncConfig.value = undefined
     remote.value = undefined
@@ -102,14 +120,15 @@ function check(withRemote: boolean): Promise<void> {
     local.value = await localChanges(config)
     if (withRemote && navigator.onLine !== false) {
       lastCheck.value = Date.now()
+      background = new AbortController()
       try {
-        remote.value = await checkRemote(config)
+        remote.value = await checkRemote(config, undefined, cancellableFetch(background.signal))
         if (syncStatus.expired) Object.assign(syncStatus, { state: 'idle', message: '', expired: false })
       } catch (error) {
         // 临时的网络问题下次再查，不打扰；令牌失效要告诉用户。
         if (error instanceof SyncError && error.status === 401) fail(error)
         return
-      }
+      } finally { background = undefined }
     }
     if (config.silent && navigator.onLine !== false && (remote.value || local.value)) {
       try { await sync(config) } catch (error) { fail(error) }

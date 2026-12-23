@@ -11,9 +11,38 @@
     <meta name="apple-mobile-web-app-title" content="ことば帖">
     <meta name="description" content="ことば帖 —— 按场景收集、复习和调用日语表达">
     <title>ことば帖</title>
+    <style>
+      #boot { max-width: 24rem; margin: 30vh auto 0; padding: 0 1.5rem; text-align: center; font: 1rem/1.7 system-ui, sans-serif; animation: boot-in .3s .4s both; }
+      #boot button { font: inherit; min-height: 2.75rem; padding: 0 1.4rem; }
+      @keyframes boot-in { from { opacity: 0 } }
+    </style>
+    <script>
+      // 主程序下载失败或迟迟没有启动时，不能只剩空白：先自动重试一次，还不行就说明。
+      (function () {
+        var key = 'kotoba-boot-retry'
+        function failed() {
+          var box = document.getElementById('boot')
+          if (!box || box.querySelector('button')) return
+          box.innerHTML = '<p>应用没有加载成功，可能是网络不稳定。词库在这台手机里，不受影响，请不要清除网站数据。</p><button type="button">重新打开</button>'
+          box.querySelector('button').onclick = function () { location.reload() }
+        }
+        window.addEventListener('error', function (event) {
+          var target = event.target
+          if (!target || target.tagName !== 'SCRIPT') return
+          var again = true
+          try { again = sessionStorage.getItem(key); sessionStorage.setItem(key, '1') } catch (error) { /* 不能记录时不自动重试 */ }
+          if (again) failed()
+          else location.reload()
+        }, true)
+        setTimeout(failed, 15000)
+        window.addEventListener('load', function () {
+          setTimeout(function () { try { if (!document.getElementById('boot')) sessionStorage.removeItem(key) } catch (error) { /* 无需处理 */ } }, 3000)
+        })
+      })()
+    </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"><div id="boot" role="status"><p>正在打开…</p></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
