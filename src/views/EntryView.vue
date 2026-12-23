@@ -10,11 +10,13 @@ import SpeakButton from '../components/SpeakButton.vue'
 import { db } from '../data/db'
 import { deleteEntry, patchEntry, resetProgress, updateEntry, type FormValue } from '../data/entries'
 import { kindLabels, type Entry, type ReviewLog } from '../data/schema'
+import { rememberViewed } from '../data/recent-search'
 import { mastery, masteryLabels, ratings } from '../data/srs'
 
 const route = useRoute()
 const router = useRouter()
 const id = String(route.params.id)
+rememberViewed(id)
 const entry = shallowRef<Entry | null>()
 const history = shallowRef<ReviewLog[]>([])
 const message = ref('')
