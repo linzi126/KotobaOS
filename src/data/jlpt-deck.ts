@@ -133,7 +133,7 @@ export async function undoDeckImport(database = db) {
     for (const before of undo.merged) {
       const entry = await database.entries.get(before.id)
       if (!entry || entry.updatedAt !== undo.at) { kept++; continue }
-      await database.entries.put(before)
+      await database.entries.put({ ...before, updatedAt: new Date().toISOString() })
       restored++
     }
     await database.settings.delete('jlpt-undo')

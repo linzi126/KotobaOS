@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { renderSVG } from 'uqr'
 import { formatTime } from '../data/app-update'
 import { clearSync, configFromInput, syncLink, syncRepo, undoLastSync, type SyncConfig } from '../data/sync'
-import { connectSync, disconnectSync, runSync, setSilentSync, syncConfig, syncStatus } from '../sync-runner'
+import { connectSync, disconnectSync, runSync, syncConfig, syncStatus } from '../sync-runner'
 
 const input = ref('')
 const incoming = ref<SyncConfig>()
@@ -82,7 +82,7 @@ async function copyLink() {
         <div class="actions"><button type="button" class="ghost" @click="copyLink">{{ copied ? '已复制同步链接' : '复制同步链接' }}</button></div>
         <p class="hint">里面带着你的令牌，只给自己的手机用，不要发给别人。</p>
       </div>
-      <label class="check"><input type="checkbox" :checked="syncConfig.silent" @change="setSilentSync(($event.target as HTMLInputElement).checked)"> 有变化时直接同步，不再提示</label>
+      <p class="hint">收录和复习之后会在后台自动同步，不用操作。</p>
       <details>
         <summary>更多</summary>
         <div class="actions">

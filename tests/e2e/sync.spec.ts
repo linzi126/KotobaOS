@@ -1,12 +1,12 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 
 // 假 GitHub：拦截 api.github.com 的 Contents API，两台「设备」（两个浏览器上下文）共用一个文件。
-const remote = { sha: '', text: '', tokens: new Set<string>(), expired: false, hang: false }
+const remote = { sha: '', text: '', tokens: new Set<string>(), expired: false, hang: false, stuck: [] as Route[] }
 
 async function device(context: BrowserContext) {
   await context.route('https://api.github.com/**', async route => {
     const request = route.request()
-    if (remote.hang) return
+    if (remote.hang) { remote.stuck.push(route); return }
     expect(request.url()).toContain('/repos/linzi126/zhanggao-data/contents/kotoba-sync.json')
     if (request.headers().authorization !== 'Bearer github_pat_e2e_token' || remote.expired) return route.fulfill({ status: 401, body: '{}' })
     remote.tokens.add(request.headers().authorization ?? '')
@@ -30,9 +30,16 @@ async function add(page: Page, text: string, meaning: string) {
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByText('已收录「' + text + '」')).toBeVisible()
 }
+/** 切到别的应用。 */
+const leave = (page: Page) => page.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+  Reflect.deleteProperty(document, 'visibilityState')
+})
 const saved = () => (JSON.parse(remote.text).backup.entries as { text: string }[]).map(row => row.text).sort()
 
-test('GitHub 同步：连接一次；改动后提示上传；另一台扫码连接，启动时提示更新；令牌失效后重新连接', async ({ browser }) => {
+test('GitHub 同步：连接一次；收录后在后台自动上传，不弹提示；另一台扫码连接，打开就是最新；令牌失效后重新连接', async ({ browser }) => {
+  test.setTimeout(90_000)
   const phone = await device(await browser.newContext())
   await phone.setViewportSize({ width: 360, height: 780 })
   const prompt = phone.getByRole('status', { name: '同步提示' })
@@ -69,38 +76,30 @@ test('GitHub 同步：连接一次；改动后提示上传；另一台扫码连�
   await laptop.goto('/#/library')
   await expect(laptop.getByText('先简单（回复）')).toBeVisible()
 
-  // 改动后先提示，不自动上传；收录页不打断，点「上传」才写入。
+  // 收录后不弹提示：停下来一会儿在后台自动上传，切出应用时马上上传。
   await add(phone, '予約', '预约')
-  await phone.waitForTimeout(3000)
-  await expect(prompt).toHaveCount(0)
   await phone.goto('/#/')
-  await expect(prompt).toContainText('这台手机有 1 条改动还没上传')
-  expect(saved()).toEqual(['取り急ぎ'])
-  await expect.poll(() => phone.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
-  await prompt.getByRole('button', { name: '稍后' }).click()
+  await expect.poll(() => saved(), { timeout: 22_000 }).toEqual(['予約', '取り急ぎ'].sort())
   await expect(prompt).toHaveCount(0)
-  await phone.reload()
-  await prompt.getByRole('button', { name: '上传' }).click()
-  await expect(prompt).toHaveCount(0)
-  expect(saved()).toEqual(['予約', '取り急ぎ'].sort())
+  await add(phone, '電車', '电车')
+  await phone.waitForTimeout(500)
+  await leave(phone)
+  await expect.poll(() => saved(), { timeout: 5000 }).toEqual(['予約', '取り急ぎ', '電車'].sort())
 
-  // 另一台启动时提示更新，点了才写入本机。
-  const news = laptop.getByRole('status', { name: '同步提示' })
-  await laptop.reload()
-  await expect(news).toContainText('GitHub 上有新数据')
-  await expect(news).toContainText('新增 1')
-  await expect(laptop.locator('.entry-row')).toHaveCount(1)
-  await news.getByRole('button', { name: '更新' }).click()
-  await expect(laptop.locator('.entry-row')).toHaveCount(2)
-
-  // 选了「不再提示」后，删除直接上传。
-  await laptop.goto('/#/settings')
-  await laptop.getByLabel('有变化时直接同步，不再提示').check()
+  // 另一台打开时自动拿到新数据，页面直接更新，不用点。
   await laptop.goto('/#/library')
+  await laptop.reload()
+  await expect(laptop.locator('.entry-row')).toHaveCount(3)
+  await expect(laptop.getByRole('status', { name: '同步提示' })).toHaveCount(0)
+
+  // 删除也一样。
   await laptop.getByRole('link', { name: /取り急ぎ/ }).click()
   await laptop.getByRole('button', { name: '删除这条表达' }).click()
   await laptop.getByRole('button', { name: '确认删除' }).click()
-  await expect.poll(() => saved(), { timeout: 10_000 }).toEqual(['予約'])
+  await expect(laptop.getByRole('button', { name: '确认删除' })).toHaveCount(0)
+  await laptop.waitForTimeout(500)
+  await leave(laptop)
+  await expect.poll(() => saved(), { timeout: 5000 }).toEqual(['予約', '電車'].sort())
 
   // 令牌过期：提示重新连接，本机数据不变。
   remote.expired = true
@@ -120,10 +119,10 @@ test('GitHub 同步：连接一次；改动后提示上传；另一台扫码连�
   await expect(token).toBeVisible()
   expect(await phone.evaluate(() => localStorage.getItem('kotoba-github-sync'))).toBeNull()
   await phone.goto('/#/library')
-  await expect(phone.locator('.entry-row')).toHaveCount(1)
+  await expect(phone.locator('.entry-row')).toHaveCount(2)
 })
 
-test('GitHub 不回应时同步不会一直卡住：马上有反应，超时后说明，恢复后能重试', async ({ browser }) => {
+test('GitHub 不回应时页面照常能用，失败后说明，恢复后能重试', async ({ browser }) => {
   Object.assign(remote, { sha: '', text: '', expired: false, hang: false })
   const page = await device(await browser.newContext())
   await page.goto('/#/settings')
@@ -142,22 +141,22 @@ test('GitHub 不回应时同步不会一直卡住：马上有反应，超时后�
   await now.click()
   await expect(section.getByRole('status').first()).toContainText('已是最新', { timeout: 3000 })
 
-  // 一直没有回应：先显示正在同步，到时间后说明原因，恢复后重试成功。
-  await page.clock.install()
+  // 同步卡着的时候页面照常能用；断了以后说明原因，恢复后重试成功。
   await add(page, '予約', '预约')
-  await page.clock.runFor(3000)
-  await page.goto('/#/')
-  const prompt = page.getByRole('status', { name: '同步提示' })
+  await page.goto('/#/settings')
   remote.hang = true
-  // 等请求真的发出去再拨快时钟，否则等待还没开始计时。
   const sent = page.waitForRequest('https://api.github.com/**')
-  await prompt.getByRole('button', { name: '上传' }).click()
-  await expect(prompt.getByRole('button', { name: '正在同步…' })).toBeDisabled()
+  await now.click()
+  await expect(section.getByRole('status').first()).toContainText('正在同步…')
   await sent
-  await page.clock.runFor(21_000)
-  await expect(prompt.getByRole('alert')).toContainText('GitHub 一直没有回应')
+  await add(page, '電車', '电车')
+  await page.goto('/#/library')
+  await expect(page.locator('.entry-row')).toHaveCount(2)
+  await page.goto('/#/settings')
+  for (const route of remote.stuck.splice(0)) await route.abort()
+  await expect(section.getByRole('status').first()).toContainText('连不上 GitHub')
   remote.hang = false
-  await prompt.getByRole('button', { name: '重试' }).click()
-  await expect(prompt).toHaveCount(0)
-  expect(saved()).toEqual(['予約'])
+  await now.click()
+  await expect(section.getByRole('status').first()).toContainText('已保存到 GitHub')
+  expect(saved()).toEqual(['予約', '電車'].sort())
 })

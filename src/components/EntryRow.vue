@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WordPicture from './WordPicture.vue'
 import { ref, watch } from 'vue'
 import type { Entry } from '../data/schema'
 import { isDue, mastery, masteryLabels } from '../data/srs'
@@ -16,7 +15,7 @@ watch(() => props.hideMeaning, () => { peeked.value = false })
 
 <template>
   <li class="entry-row">
-    <span class="row-lead" :title="masteryLabels[mastery(entry.card)]"><WordPicture :entry="entry" tile /><i :class="'dot m-' + mastery(entry.card)" aria-hidden="true"></i></span>
+    <i :class="'dot m-' + mastery(entry.card)" :title="masteryLabels[mastery(entry.card)]" aria-hidden="true"></i>
     <div class="entry-main">
     <RouterLink class="entry-link" :class="sizeClass(entry.text)" :to="'/entry/' + entry.id">
       <span class="entry-text" lang="ja">{{ entry.text }}<span v-if="entry.starred" role="img" aria-label="已收藏"> <AppIcon name="star" filled /></span></span>

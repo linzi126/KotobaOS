@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WordPicture from '../components/WordPicture.vue'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ScenePicker from '../components/ScenePicker.vue'
@@ -155,7 +154,6 @@ async function undo() {
           <span v-if="word.example" class="deck-example"><span lang="ja">{{ word.example }}</span> <span class="muted">{{ word.exampleMeaning }}</span></span>
         </span>
       </label>
-      <WordPicture :entry="{ text: word.text, kind: 'word' }" />
       <SpeakButton :text="deckWordText(word)" :label="'朗读 ' + word.text" />
     </li>
   </ul>

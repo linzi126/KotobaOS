@@ -137,6 +137,47 @@ export async function confirmDraft(value: FormValue, duplicateId?: string, datab
   })
 }
 
+/** 收录一张确认卡。保存的那一刻再查一次词库，同一个词不会存成两条。 */
+export async function collectDraft(value: FormValue, database = db, now = new Date()) {
+  return database.transaction('rw', database.entries, async () => {
+    const [same] = await findSame(value.text, database)
+    return confirmDraft(value, same?.id, database, now)
+  })
+}
+
+const cloneFields = ['text', 'reading', 'meaning', 'example', 'exampleMeaning', 'note'] as const
+/**
+ * 合并旧版误存的重复词条：内容完全相同时留最早的一条，把场景和收藏并过去。
+ * 只删没复习过的副本，而且每台设备留下的都是同一条。连着 GitHub 时要在同步之后做：
+ * 别的设备可能已经手动删掉了其中一条，先拉下来才不会把剩下的那条也删掉。
+ */
+export async function mergeClones(database = db, now = new Date()) {
+  return database.transaction('rw', [database.entries, database.reviewLog], async () => {
+    const groups = new Map<string, Entry[]>()
+    for (const entry of await database.entries.toArray()) {
+      const key = JSON.stringify(cloneFields.map(name => entry[name]))
+      const group = groups.get(key)
+      if (group) group.push(entry)
+      else groups.set(key, [entry])
+    }
+    let removed = 0
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      const [keep, ...rest] = group.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
+      const fresh = rest.filter(entry => entry.card.state === 0 && entry.card.reps === 0)
+      const reviewed = new Set((await database.reviewLog.where('entryId').anyOf(fresh.map(entry => entry.id)).toArray()).map(log => log.entryId))
+      const copies = fresh.filter(entry => !reviewed.has(entry.id))
+      if (!copies.length) continue
+      const sceneIds = [...new Set([keep!, ...copies].flatMap(entry => entry.sceneIds))]
+      const starred = keep!.starred || copies.some(entry => entry.starred)
+      if (sceneIds.length !== keep!.sceneIds.length || starred !== keep!.starred) await database.entries.put({ ...keep!, sceneIds, starred, updatedAt: now.toISOString() })
+      await database.entries.bulkDelete(copies.map(entry => entry.id))
+      removed += copies.length
+    }
+    return removed
+  })
+}
+
 /** 批量收录在一个事务内完成。已有的表达不重复添加，只补上场景。 */
 export async function addBatch(items: { text: string; meaning: string; reading?: string }[], sceneIds: string[], source: string, database = db, now = new Date()) {
   return database.transaction('rw', database.entries, async () => {
@@ -229,7 +270,7 @@ export async function undoMeanings(database = db) {
     const undo = row.value as MeaningUndo
     for (const item of undo.rows) {
       const entry = await database.entries.get(item.id)
-      if (entry) await database.entries.put({ ...entry, meaning: item.meaning, reading: item.reading, note: item.note, example: item.example ?? entry.example, exampleMeaning: item.exampleMeaning ?? entry.exampleMeaning })
+      if (entry) await database.entries.put({ ...entry, meaning: item.meaning, reading: item.reading, note: item.note, example: item.example ?? entry.example, exampleMeaning: item.exampleMeaning ?? entry.exampleMeaning, updatedAt: new Date().toISOString() })
     }
     await database.settings.delete('meaning-undo')
     return undo.rows.length
@@ -273,7 +314,7 @@ export async function undoDropEnglish(database = db) {
     for (const item of undo.rows) {
       const entry = await database.entries.get(item.id)
       if (!entry || entry.updatedAt !== undo.at) continue
-      await database.entries.put({ ...entry, meaning: item.meaning, note: item.note })
+      await database.entries.put({ ...entry, meaning: item.meaning, note: item.note, updatedAt: new Date().toISOString() })
       restored++
     }
     await database.settings.delete('english-undo')

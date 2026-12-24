@@ -3,14 +3,14 @@
 import { guessScenes } from './auto-scene'
 import { lookupJlpt } from './jlpt'
 import { definitionNote, lookupWord, zhMeaning } from './lookup'
-import { appendLines, cleanText, emptyForm, findSame, guessKind, parseBatch, type FormValue } from './entries'
+import { appendLines, cleanText, emptyForm, guessKind, type FormValue } from './entries'
 import { suggestReading } from './reading'
-import type { Entry, Scene } from './schema'
+import type { Scene } from './schema'
+import { within } from './within'
 
 export type Draft = {
   key: string
   value: FormValue
-  duplicate?: Pick<Entry, 'id' | 'text' | 'meaning'>
   /** 是否已用 AI 聊天的回复补全过。 */
   ai: 'used' | 'off'
   /** 中文意思是你自己输入的，AI 不覆盖。 */
@@ -18,21 +18,28 @@ export type Draft = {
   message: string
 }
 
-type Options = { scenes: Scene[]; fallbackScenes: string[]; source: string; database?: Parameters<typeof findSame>[1] }
+export type PrepareOptions = { scenes: Scene[]; fallbackScenes: string[]; source: string }
+/** 词典没有回应时最多等多久；同一批里等过一次之后，后面的少等一些。 */
+export const lookupLimit = { first: 8000, later: 1500 }
 
-export async function prepareOne(line: { text: string; meaning: string }, options: Options): Promise<Draft> {
+export async function prepareOne(line: { text: string; meaning: string }, options: PrepareOptions, wait = { limit: lookupLimit.first }): Promise<Draft> {
   const text = cleanText(line.text)
   const value: FormValue = { ...emptyForm([], options.source), text, meaning: line.meaning, kind: guessKind(text) }
   const ids = new Set(options.scenes.map(scene => scene.id))
   const guessed = guessScenes(text, ids)
   value.sceneIds = guessed.length ? guessed : options.fallbackScenes.filter(id => ids.has(id))
 
-  const [same] = await findSame(text, options.database)
-  const local = await suggestReading(text)
+  let slow = false
+  const late = () => { slow = true; wait.limit = lookupLimit.later }
+  // 维基词典：中文意思（JLPT 词典没有、或只有自动匹配的时候用）、日语解释（写进备注）和例句。
+  const [local, jlpt, word] = await Promise.all([
+    within(suggestReading(text), wait.limit, { reading: '' }, late),
+    within(lookupJlpt(text), wait.limit, undefined, late),
+    value.kind === 'sentence' ? undefined : within(lookupWord(text), wait.limit, undefined, late),
+  ])
   value.reading = local.reading
   const notes: string[] = []
   // 离线 JLPT 词典：中文意思、例句、级别和词性。
-  const jlpt = await lookupJlpt(text).catch(() => undefined)
   if (jlpt) {
     value.reading ||= jlpt.reading
     value.meaning ||= jlpt.meaning
@@ -40,11 +47,10 @@ export async function prepareOne(line: { text: string; meaning: string }, option
     value.exampleMeaning = jlpt.exampleMeaning
     value.note = jlpt.note
   }
-  // 维基词典：中文意思（JLPT 词典没有、或只有自动匹配的时候用）、日语解释（写进备注）和例句。
-  const word = value.kind === 'sentence' ? undefined : await lookupWord(text).catch(() => undefined)
   const wikiMeaning = !line.meaning && word?.zh.length && (!jlpt?.meaning || !jlpt.checked)
   if (wikiMeaning) value.meaning = zhMeaning(word.zh)
   else if (jlpt && !jlpt.checked && !line.meaning) notes.push('中文意思为词典自动匹配，仅供参考。')
+  if (slow) notes.push('词典没有及时回应，空着的可以自己填，或跳过后再整理一次。')
   if (word) {
     value.note = appendLines(value.note, definitionNote(word.definitions))
     const example = word.zhExamples[0]
@@ -54,20 +60,18 @@ export async function prepareOne(line: { text: string; meaning: string }, option
 
   return {
     key: crypto.randomUUID(), value, userMeaning: Boolean(line.meaning.trim()), ai: 'off', message: notes.join(''),
-    duplicate: same && { id: same.id, text: same.text, meaning: same.meaning },
   }
 }
 
 /** 每行一条；同时最多整理 3 条，整理好一条就回调一条。 */
-export async function prepareMany(raw: string, options: Options, onDraft: (draft: Draft, index: number) => void) {
-  const lines = parseBatch(raw)
+export async function prepareMany(lines: { text: string; meaning: string }[], options: PrepareOptions, onDraft: (draft: Draft, index: number) => void) {
+  const wait = { limit: lookupLimit.first }
   let next = 0
   async function worker() {
     while (next < lines.length) {
       const index = next++
-      onDraft(await prepareOne(lines[index], options), index)
+      onDraft(await prepareOne(lines[index]!, options, wait), index)
     }
   }
   await Promise.all(Array.from({ length: Math.min(3, lines.length) }, worker))
-  return lines.length
 }

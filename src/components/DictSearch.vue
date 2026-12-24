@@ -2,6 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { normalized } from '../data/search-keys'
 import { lookupDetail, relatedWords, searchWords, type Hit, type LookupDetail } from '../data/lookup'
+import { within } from '../data/within'
 import { entries } from '../store'
 import SpeakButton from './SpeakButton.vue'
 
@@ -31,11 +32,13 @@ const isCollected = (word: string) => collected.value.has(normalized(word))
 
 watch(() => props.query, value => {
   clearTimeout(timer)
+  run++
+  searching.value = false
   const query = value.trim()
   if (!query || query.length > 20 || /\n/u.test(value.trim())) { hits.value = []; error.value = ''; return }
   timer = window.setTimeout(() => void search(query), 250)
 }, { immediate: true })
-onUnmounted(() => { clearTimeout(timer); document.body.style.overflow = '' })
+onUnmounted(() => { clearTimeout(timer); run++; opening++; document.body.style.overflow = '' })
 
 async function search(query: string) {
   const current = ++run
@@ -59,16 +62,25 @@ async function search(query: string) {
   }
 }
 
+// 点开后又关掉、换了词或离开页面，晚返回的结果不再弹出来，也不锁住页面滚动。
+let opening = 0
 async function show(hit: Pick<Hit, 'word' | 'reading'>) {
-  lastFocus = document.activeElement as HTMLElement | null
-  open.value = await lookupDetail(hit.word, hit.reading)
+  const current = ++opening
+  if (!open.value) lastFocus = document.activeElement as HTMLElement | null
+  const detail = await within(lookupDetail(hit.word, hit.reading), 10_000, undefined)
+  if (current !== opening) return
+  if (!detail) { error.value = '词典没有回应，请稍后再点一次。'; return }
+  error.value = ''
+  open.value = detail
   related.value = []
   document.body.style.overflow = 'hidden'
   await nextTick()
   dialog.value?.querySelector<HTMLElement>('.close')?.focus()
-  related.value = await relatedWords(hit.word, 10).catch(() => [])
+  const words = await relatedWords(hit.word, 10).catch(() => [])
+  if (current === opening) related.value = words
 }
 function close() {
+  opening++
   open.value = undefined
   document.body.style.overflow = ''
   lastFocus?.focus()
