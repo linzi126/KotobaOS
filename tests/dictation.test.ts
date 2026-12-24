@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { blankIn, dictationClue, dictationCorrect, dictationDiff, dictationKind, dictationSpeech, dictationStep, dictationTip, fillCorrect, loadDictation, pickDictation, recordDictation, withoutAnswer } from '../src/data/dictation'
+import { blankIn, dictationClue, dictationCorrect, dictationDiff, dictationKind, dictationSpeech, dictationStep, dictationTip, fillCorrect, loadDictation, sameWord, pickDictation, recordDictation, withoutAnswer } from '../src/data/dictation'
+import { bucketOf, collectReadings, mergeReadings, type IndexRow } from '../src/data/lookup'
 import type { Entry } from '../src/data/schema'
 import { newCard } from '../src/data/srs'
 
@@ -17,6 +19,27 @@ describe('单词听写', () => {
     for (const answer of ['会計', 'かいけい', 'カイケイ', ' かいけい ']) expect(dictationCorrect(answer, kaikei)).toBe(true)
     for (const answer of ['', ' ', 'かいけ', '会社']) expect(dictationCorrect(answer, kaikei)).toBe(false)
     expect(dictationCorrect('こーひー', { text: 'コーヒー', reading: '' })).toBe(true)
+  })
+
+  it('同一个词的汉字和假名混写都算对，换成别的汉字或读音不同不算', () => {
+    const read = (name: string) => JSON.parse(readFileSync('public/lookup/' + name + '.json', 'utf8')) as IndexRow[]
+    const index = read('index')
+    const table = JSON.parse(readFileSync('public/lookup/kanji.json', 'utf8')) as Record<string, string>
+    const same = (answer: string, text: string, reading = '') => {
+      const buckets = [...new Set([...(answer + text)].map(char => bucketOf(char, 64)))]
+      const found = collectReadings([...index, ...buckets.flatMap(id => read('full-' + String(id).padStart(2, '0')))], answer + ' ' + text)
+      return sameWord(answer, { text, reading }, mergeReadings(table, found, [...answer + text]))
+    }
+    for (const [answer, text, reading] of [
+      ['とも言える', 'ともいえる', ''], ['ともいえる', 'とも言える', ''], 
+      ['打ちあわせ', '打ち合わせ', 'うちあわせ'], ['打合せ', '打ち合わせ', 'うちあわせ'], ['食べもの', '食べ物', 'たべもの'], ['食べ物', '食べもの', 'たべもの'],
+      ['公えん', '公園', 'こうえん'], ['でん車', '電車', 'でんしゃ'], ['学こう', '学校', 'がっこう'], ['れん絡', '連絡', 'れんらく'], ['けん物', '見物', 'けんぶつ'],
+      ['頂けますか', 'いただけますか', ''], ['お願いします', 'おねがいします', ''],
+    ]) expect(same(answer!, text!, reading), answer + ' / ' + text).toBe(true)
+    for (const [answer, text, reading] of [
+      ['会形', '会計', 'かいけい'], ['現す', '表す', 'あらわす'], ['とも思える', 'ともいえる', ''], ['言える', 'ともいえる', ''],
+      ['打ちあわ', '打ち合わせ', 'うちあわせ'], ['', 'ともいえる', ''], ['予く', '予約', 'よやく'], ['しょ年', '少年', 'しょうねん'], ['会社', '会計', 'かいけい'],
+    ]) expect(same(answer!, text!, reading), answer + ' / ' + text).toBe(false)
   })
 
   it('只差促音、清浊或长音时说明原因，其他错误不乱猜', () => {

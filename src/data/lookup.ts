@@ -118,6 +118,56 @@ export function searchFull(rows: FullRow[], key: string, limit = 20): Hit[] {
   return hits
 }
 
+/** 汉字（一个或连着几个）可能的读法。 */
+export type KanjiReadings = Map<string, Set<string>>
+/** 从词表里收集 text 用到的汉字怎么读，去掉送假名：言える（いえる）→ 言＝い。 */
+export function collectReadings(rows: Iterable<readonly [word: string, reading?: string, ...rest: unknown[]]>, text: string): KanjiReadings {
+  const found: KanjiReadings = new Map()
+  for (const [word, reading = ''] of rows) {
+    const run = /^\p{Script=Han}+/u.exec(word)?.[0]
+    if (!run || !text.includes(run)) continue
+    const ending = normalized(word.slice(run.length))
+    const sound = normalized(reading)
+    if (han.test(ending) || !sound.endsWith(ending) || sound.length <= ending.length) continue
+    const list = found.get(run) ?? new Set()
+    found.set(run, list.add(sound.slice(0, sound.length - ending.length)))
+  }
+  return found
+}
+const voicing: Record<string, string> = Object.fromEntries([...'かきくけこさしすせそたちつてと'].map(char => [char, String.fromCharCode(char.charCodeAt(0) + 1)]))
+/** 读音表里一个汉字的各种读法：训读可带上部分送假名（う.つ → う、うつ、うち），加上词里的浊音和促音变化（がく → がっ）。 */
+export function expandReadings(list: string) {
+  const sounds = new Set<string>()
+  for (const item of list.split(' ').filter(Boolean)) {
+    const [stem = '', ending = ''] = normalized(item).split('.')
+    for (let i = 0; i <= ending.length; i++) sounds.add(stem + ending.slice(0, i))
+    const masu = 'いきしちにひみりぎび'['うくすつぬふむるぐぶ'.indexOf(ending.at(-1) ?? '-')]
+    if (masu) sounds.add(stem + ending.slice(0, -1) + masu)
+  }
+  for (const sound of [...sounds]) if (sound.length > 1 && /[くつちき]$/u.test(sound)) sounds.add(sound.slice(0, -1) + 'っ')
+  for (const sound of [...sounds]) {
+    const first = sound[0]!
+    if (voicing[first]) sounds.add(voicing[first] + sound.slice(1))
+    if ('はひふへほ'.includes(first)) for (const step of [1, 2]) sounds.add(String.fromCharCode(first.charCodeAt(0) + step) + sound.slice(1))
+  }
+  return sounds
+}
+/** text 里的汉字怎么读：汉字读音表加常用词表；表里没有的生僻字才查完整词表（要多下载几百 KB）。 */
+export async function kanjiReadings(text: string): Promise<KanjiReadings> {
+  const chars = [...new Set([...text].filter(char => han.test(char)))]
+  const table = await loadFile<Record<string, string>>('kanji.json').catch(() => undefined)
+  const buckets = new Set(table ? chars.filter(char => !table[char]).map(char => bucketOf(char, 64)) : [])
+  const parts = await Promise.all([
+    loadIndex().then(data => data.rows.map(([word, reading]): FullRow => [word, reading])).catch(() => [] as FullRow[]),
+    ...[...buckets].map(id => loadFile<FullRow[]>('full-' + String(id).padStart(2, '0') + '.json').catch(() => [] as FullRow[])),
+  ])
+  return mergeReadings(table ?? {}, collectReadings(parts.flat(), text), chars)
+}
+export function mergeReadings(table: Record<string, string>, found: KanjiReadings, chars: string[]) {
+  for (const char of chars) if (table[char]) found.set(char, new Set([...found.get(char) ?? [], ...expandReadings(table[char])]))
+  return found
+}
+
 let deckWords: Promise<DeckWord[]> | undefined
 export function allDeckWords() {
   deckWords ??= Promise.all(jlptLevels.map(loadLevel)).then(levels => levels.flat()).catch(error => { deckWords = undefined; throw error })
