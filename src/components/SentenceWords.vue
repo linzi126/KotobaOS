@@ -5,7 +5,6 @@ import { allDeckWords } from '../data/lookup'
 import type { Entry } from '../data/schema'
 import { normalized } from '../data/search-keys'
 import { entries } from '../store'
-import WordPicture from './WordPicture.vue'
 
 /** 短语和句子拆成词来记：每个词配读音、意思和图。已收录的点开看词条，没收录的点开查词典。 */
 const props = defineProps<{ entry: Entry }>()
@@ -30,7 +29,6 @@ watch(() => props.entry.text, async text => {
     <ul>
       <li v-for="word in list" :key="word.text">
         <RouterLink :to="word.to">
-          <WordPicture :entry="{ text: word.text, kind: 'word' }" tile />
           <span class="sw-text"><b lang="ja">{{ word.text }}</b><small v-if="word.reading && word.reading !== word.text" lang="ja">{{ word.reading }}</small><span>{{ word.meaning }}</span></span>
         </RouterLink>
       </li>

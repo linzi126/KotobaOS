@@ -61,12 +61,12 @@ export async function gradeEntry(entryId: string, grade: Grade, mode: ReviewMode
 }
 
 /** 撤销一次评分：恢复评分前的卡片并删除这条记录。 */
-export async function undoReview(logId: string, database = db) {
+export async function undoReview(logId: string, database = db, now = new Date()) {
   return database.transaction('rw', [database.entries, database.reviewLog], async () => {
     const log = await database.reviewLog.get(logId)
     if (!log) return undefined
     const entry = await database.entries.get(log.entryId)
-    if (entry) await database.entries.put({ ...entry, card: log.before, due: log.before.due })
+    if (entry) await database.entries.put({ ...entry, card: log.before, due: log.before.due, updatedAt: now.toISOString() })
     await database.reviewLog.delete(logId)
     return log.entryId
   })
@@ -78,7 +78,7 @@ export async function reviewSoon(ids: string[], database = db, now = new Date())
   await database.transaction('rw', database.entries, async () => {
     for (const entry of await database.entries.bulkGet(ids)) {
       if (!entry || entry.card.state === State.New || entry.due <= timestamp) continue
-      await database.entries.put({ ...entry, card: { ...entry.card, due: timestamp }, due: timestamp })
+      await database.entries.put({ ...entry, card: { ...entry.card, due: timestamp }, due: timestamp, updatedAt: timestamp })
     }
   })
 }

@@ -70,9 +70,26 @@ export const backupTables = ['scenes', 'entries', 'reviewLog', 'stories'] as con
 export type RestorePreview = Record<typeof backupTables[number], Plan>
 
 /** 键排序后的 JSON，用来判断两条记录内容是否相同。 */
-export function canonical(row: object) {
-  return JSON.stringify(row, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)
+export function canonical(row: object) { return JSON.stringify(sorted(row)) }
+
+// 同一类记录的键都一样，排好一次就记住。逐条排序在手机上会让页面停住几秒。
+const collator = new Intl.Collator()
+const keyOrders = new Map<string, string[]>()
+function orderOf(keys: string[]) {
+  if (keys.length > 40) return keys.sort(collator.compare)
+  const id = keys.join('\n')
+  let order = keyOrders.get(id)
+  if (!order) {
+    order = [...keys].sort(collator.compare)
+    if (keyOrders.size < 500) keyOrders.set(id, order)
+  }
+  return order
+}
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sorted)
+  if (!value || typeof value !== 'object' || typeof (value as { toJSON?: unknown }).toJSON === 'function') return value
+  const source = value as Record<string, unknown>
+  return Object.fromEntries(orderOf(Object.keys(source)).map(key => [key, sorted(source[key])]))
 }
 
 async function compare<T extends { id: string; updatedAt?: string; createdAt: string }>(rows: T[], table: { bulkGet(ids: string[]): Promise<(T | undefined)[]> }) {

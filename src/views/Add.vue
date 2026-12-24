@@ -1,91 +1,70 @@
 <script setup lang="ts">
 import SectionMark from '../components/SectionMark.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import ChatAiPanel from '../components/ChatAiPanel.vue'
 import DictSearch from '../components/DictSearch.vue'
 import DraftCard from '../components/DraftCard.vue'
 import EntryForm from '../components/EntryForm.vue'
 import { chatLimit, draftPrompt, matchByText, mergeFill, parseDraftReply } from '../data/chat-ai'
-import { confirmDraft, emptyForm, type FormValue } from '../data/entries'
-import { prepareMany, prepareOne, type Draft } from '../data/prepare'
+import { collectDraft, confirmDraft, emptyForm, type FormValue } from '../data/entries'
+import { prepareOne, type Draft } from '../data/prepare'
 import type { LookupDetail } from '../data/lookup'
+import { normalized } from '../data/search-keys'
 import { preferences, savePreferences } from '../data/settings'
-import { sceneById, scenes } from '../store'
+import { addDraft, drafts, organize, preparing, progress, raw, removeDraft } from '../quick-add'
+import { entries, sceneById, scenes } from '../store'
 
 const route = useRoute()
 const presetScene = typeof route.query.scene === 'string' ? route.query.scene : ''
 const manual = ref(route.query.mode === 'manual')
 
-// 输入和待确认的草稿都先存到本机，刷新或切走页面也不会丢。
-const inputKey = 'kotoba-quick-input'
-const draftsKey = 'kotoba-quick-drafts'
-function read<T>(key: string, fallback: T): T {
-  try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback } catch { return fallback }
-}
-function write(key: string, value: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* 存储不可用时只在本页有效 */ }
-}
-const raw = ref<string>(typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : read(inputKey, ''))
-const drafts = ref<Draft[]>(read(draftsKey, []))
-watch(raw, value => write(inputKey, value))
-watch(drafts, value => write(draftsKey, value), { deep: true })
+if (typeof route.query.q === 'string' && route.query.q.trim() && !preparing.value) raw.value = route.query.q.trim()
+const options = () => ({ scenes: scenes.value, fallbackScenes: presetScene ? [presetScene] : preferences.lastSceneIds, source: '' })
+const collected = computed(() => new Map(entries.value.map(entry => [normalized(entry.text), entry])))
 
-const preparing = ref(false)
-const progress = ref({ done: 0, total: 0 })
 const busy = ref(false)
 const editing = ref('')
 const message = ref('')
+const notice = ref('')
 const saved = ref<{ id: string; text: string; merged: boolean }[]>([])
 const lineCount = computed(() => raw.value.split(/\r?\n/u).filter(line => line.trim()).length)
 const known = (ids: string[]) => ids.filter(id => sceneById.value.has(id))
 
-async function organize() {
+const already = (words: string[]) => `「${words.join('」「')}」已经在待确认里，没有重复添加。`
+async function start() {
   if (!raw.value.trim() || preparing.value) return
-  preparing.value = true
   message.value = ''
-  const text = raw.value
-  const slots: (Draft | undefined)[] = []
-  const before = drafts.value.length
-  progress.value = { done: 0, total: lineCount.value }
+  notice.value = ''
   try {
-    await prepareMany(text, {
-      scenes: scenes.value,
-      fallbackScenes: presetScene ? [presetScene] : preferences.lastSceneIds,
-      source: '',
-    }, (draft, index) => {
-      slots[index] = draft
-      progress.value.done++
-      drafts.value = [...drafts.value.slice(0, before), ...slots.filter((item): item is Draft => Boolean(item))]
-    })
-    raw.value = ''
+    const skipped = await organize(options())
+    if (skipped.length) notice.value = already(skipped)
   } catch (error) {
-    message.value = '整理失败，输入已保留：' + (error instanceof Error ? error.message : '未知错误')
-  } finally {
-    preparing.value = false
+    message.value = '整理失败，没整理完的已留在输入框：' + (error instanceof Error ? error.message : '未知错误')
   }
 }
 
 // 从词典查询结果加入确认卡。
 async function addFromLookup(detail: LookupDetail) {
-  const draft = await prepareOne({ text: detail.word, meaning: '' }, {
-    scenes: scenes.value, fallbackScenes: presetScene ? [presetScene] : preferences.lastSceneIds, source: '',
-  })
-  if (detail.reading) draft.value.reading = detail.reading
-  drafts.value = [...drafts.value, draft]
+  notice.value = ''
   if (raw.value.trim() === detail.word) raw.value = ''
+  const draft = await prepareOne({ text: detail.word, meaning: '' }, options())
+  if (detail.reading) draft.value.reading = detail.reading
+  if (!addDraft(draft)) notice.value = already([detail.word])
 }
 
 function remove(key: string) {
-  drafts.value = drafts.value.filter(draft => draft.key !== key)
+  removeDraft(key)
   if (editing.value === key) editing.value = ''
 }
 
 async function confirm(draft: Draft, value: FormValue = draft.value) {
+  // 正在保存，或这张卡已经处理过（连点），不再存一次。
+  if (busy.value || !drafts.value.some(item => item.key === draft.key)) return
   busy.value = true
   message.value = ''
   try {
-    const result = await confirmDraft({ ...value, sceneIds: known(value.sceneIds) }, draft.duplicate?.id)
+    const result = await collectDraft({ ...value, sceneIds: known(value.sceneIds) })
     saved.value = [{ id: result.entry.id, text: result.entry.text, merged: result.merged }, ...saved.value].slice(0, 20)
     remove(draft.key)
     if (value.sceneIds.length) await savePreferences({ lastSceneIds: known(value.sceneIds) }).catch(() => undefined)
@@ -164,14 +143,15 @@ async function saveManual(value: FormValue) {
     已收录「<RouterLink :to="'/entry/' + saved[0].id">{{ saved[0].text }}</RouterLink>」{{ saved[0].merged ? '（合并到已有表达）' : '' }}<template v-if="saved.length > 1">，本次共 {{ saved.length }} 条</template>。
   </p>
   <p v-if="message" class="notice error" role="alert">{{ message }}</p>
+  <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
   <template v-if="!manual">
     <section class="card">
-      <form @submit.prevent="organize">
+      <form @submit.prevent="start">
         <label class="field">
           <span class="label">输入日语（可以一次粘贴多行，每行一条）</span>
           <textarea v-model="raw" rows="3" lang="ja" spellcheck="false" autocomplete="off" :disabled="preparing"
-            placeholder="例如：お会計お願いします" @keydown.ctrl.enter.prevent="organize" @keydown.meta.enter.prevent="organize"></textarea>
+            placeholder="例如：お会計お願いします" @keydown.ctrl.enter.prevent="start" @keydown.meta.enter.prevent="start"></textarea>
         </label>
         <div class="actions">
           <button type="submit" class="primary" :disabled="preparing || !raw.trim()">
@@ -197,7 +177,7 @@ async function saveManual(value: FormValue) {
           <template #actions><button type="button" class="ghost" @click="editing = ''">取消修改</button></template>
         </EntryForm>
       </section>
-      <DraftCard v-else :draft="draft" :busy="busy" @confirm="confirm(draft)" @edit="editing = draft.key" @skip="remove(draft.key)" />
+      <DraftCard v-else :draft="draft" :duplicate="collected.get(normalized(draft.value.text))" :busy="busy" @confirm="confirm(draft)" @edit="editing = draft.key" @skip="remove(draft.key)" />
     </template>
   </template>
 

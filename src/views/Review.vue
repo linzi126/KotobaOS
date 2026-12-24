@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import SentenceWords from '../components/SentenceWords.vue'
-import WordPicture from '../components/WordPicture.vue'
 import MarkedText from '../components/MarkedText.vue'
 import { sizeClass } from '../text-size'
 import type { Grade } from 'ts-fsrs'
@@ -159,7 +158,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <p class="target" :class="sizeClass(current.entry.text)" lang="ja">{{ current.entry.text }} <SpeakButton :text="current.entry.text" /></p>
       </template>
       <template v-else-if="current.mode === 'produce'">
-        <WordPicture :key="current.entry.id" :entry="current.entry" />
         <p class="target zh" :class="sizeClass(current.entry.meaning)">{{ current.entry.meaning }}</p>
       </template>
       <template v-else>
@@ -184,7 +182,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
     <div v-else class="answer">
       <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '写对了' : '你写的是：' + answer }}</p>
-      <WordPicture :key="current.entry.id" :entry="current.entry" />
       <p v-if="current.entry.reading && current.entry.reading !== current.entry.text" class="reading" lang="ja">{{ current.entry.reading }}</p>
       <p class="target" :class="sizeClass(current.entry.text)" lang="ja">{{ current.entry.text }} <SpeakButton ref="speaker" :text="current.entry.text" /></p>
       <p class="meaning" :class="sizeClass(current.entry.meaning)">{{ current.entry.meaning || '（还没有中文意思）' }}</p>

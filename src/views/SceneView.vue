@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WordPicture from '../components/WordPicture.vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import SceneMark from '../components/SceneMark.vue'
@@ -63,7 +62,6 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
       <h2><span class="dot" :class="'m-' + section.level"></span>{{ masteryLabels[section.level] }}<span class="count-pill">{{ section.items.length }}</span></h2>
       <div class="word-grid">
         <RouterLink v-for="entry in section.items" :key="entry.id" class="word-card" :to="'/entry/' + entry.id">
-          <WordPicture :entry="entry" />
           <span v-if="preferences.showReading && entry.reading && entry.reading !== entry.text" class="r" lang="ja">{{ entry.reading }}</span>
           <span class="w" :class="sizeClass(entry.text)" lang="ja">{{ entry.text }}</span>
           <span class="m">{{ entry.meaning || '（还没有中文意思）' }}</span>
