@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WordPicture from '../components/WordPicture.vue'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ScenePicker from '../components/ScenePicker.vue'
@@ -154,6 +155,7 @@ async function undo() {
           <span v-if="word.example" class="deck-example"><span lang="ja">{{ word.example }}</span> <span class="muted">{{ word.exampleMeaning }}</span></span>
         </span>
       </label>
+      <WordPicture :entry="{ text: word.text, kind: 'word' }" />
       <SpeakButton :text="deckWordText(word)" :label="'朗读 ' + word.text" />
     </li>
   </ul>
@@ -163,8 +165,8 @@ async function undo() {
   <section class="deck-bar" aria-label="加入学习">
     <template v-if="!confirming">
       <span>已选 {{ selected.size }} 个</span>
-      <button type="button" class="ghost" @click="selectFirst(10)">选前 10 个</button>
-      <button type="button" class="ghost" @click="selectFirst(30)">选前 30 个</button>
+      <button type="button" class="ghost" @click="selectFirst(10)">前 10 个</button>
+      <button type="button" class="ghost" @click="selectFirst(30)">前 30 个</button>
       <button v-if="selected.size" type="button" class="link" @click="clearSelection">清空</button>
       <button type="button" class="primary" :disabled="!selected.size" @click="confirming = true">加入学习…</button>
     </template>

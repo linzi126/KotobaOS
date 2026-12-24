@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionMark from '../components/SectionMark.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ChatAiPanel from '../components/ChatAiPanel.vue'
@@ -152,7 +153,7 @@ async function saveManual(value: FormValue) {
 
 <template>
   <header class="page-head">
-    <h1>收录</h1>
+    <SectionMark icon="plus" /><h1>收录</h1>
     <div class="segmented" role="tablist" aria-label="收录方式">
       <button type="button" role="tab" :aria-selected="!manual" :class="{ on: !manual }" @click="manual = false">自动整理</button>
       <button type="button" role="tab" :aria-selected="manual" :class="{ on: manual }" @click="manual = true">手动填写</button>

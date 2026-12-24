@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import SentenceWords from '../components/SentenceWords.vue'
+import WordPicture from '../components/WordPicture.vue'
+import MarkedText from '../components/MarkedText.vue'
+import { sizeClass } from '../text-size'
 import AppIcon from '../components/AppIcon.vue'
 import RelatedWords from '../components/RelatedWords.vue'
 import { liveQuery } from 'dexie'
@@ -85,19 +89,25 @@ async function remove() {
     <p v-if="message" class="notice" role="status">{{ message }}</p>
 
     <section v-if="!editing" class="card entry-card" aria-label="表达内容">
+      <div class="ec-head">
+      <WordPicture :entry="entry" />
+      <div class="grow">
       <p v-if="entry.reading && entry.reading !== entry.text" class="ec-reading" lang="ja">{{ entry.reading }}</p>
-      <div class="ec-text" lang="ja"><h1>{{ entry.text }}</h1><SpeakButton :text="entry.text" /></div>
+      <div class="ec-text" :class="sizeClass(entry.text)" lang="ja"><h1>{{ entry.text }}</h1><SpeakButton :text="entry.text" /></div>
       <p class="ec-meaning" :class="{ muted: !entry.meaning }">{{ entry.meaning || '还没有中文意思，点「编辑」补上。' }}</p>
+      </div>
+      </div>
       <div class="ec-tags">
         <span class="chip small">{{ kindLabels[entry.kind] }}</span>
         <span class="chip small"><i :class="'dot m-' + mastery(entry.card)"></i>{{ masteryLabels[mastery(entry.card)] }}</span>
         <SceneChips :ids="entry.sceneIds" link />
       </div>
-      <div v-if="entry.example" class="ec-block">
+      <div v-if="entry.example" class="ec-block quote">
         <h3>例句</h3>
-        <p lang="ja" class="ec-example">{{ entry.example }} <SpeakButton :text="entry.example" /></p>
+        <p lang="ja" class="ec-example"><MarkedText :sentence="entry.example" :word="entry.text" /> <SpeakButton :text="entry.example" /></p>
         <p v-if="entry.exampleMeaning" class="muted">{{ entry.exampleMeaning }}</p>
       </div>
+      <SentenceWords :entry="entry" />
       <div v-if="entry.note" class="ec-block">
         <h3>备注</h3>
         <p class="note-text">{{ entry.note }}</p>
