@@ -128,6 +128,9 @@ export async function restoreBackup(backup: Backup, database: KotobaDB = db) {
   return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const undo: UndoRecord = { at: new Date().toISOString(), added: {}, replaced: { scenes: [], entries: [], reviewLog: [], stories: [] } }
     const result = { added: 0, updated: 0, kept: 0 }
+    // 同步记得已经删掉的词，从备份里找回来算是新的改动，否则下次同步又会被删掉。
+    const synced = (await database.settings.get('sync-state'))?.value as { deleted?: Record<string, Record<string, string>> } | undefined
+    const revive = <T extends { id: string }>(name: string, row: T) => 'updatedAt' in row && synced?.deleted?.[name]?.[row.id] ? { ...row, updatedAt: undo.at } : row
     for (const name of backupTables) {
       const rows = backup[name] as (Scene | Entry | ReviewLog | Story)[]
       const table = database.table(name)
@@ -136,7 +139,7 @@ export async function restoreBackup(backup: Backup, database: KotobaDB = db) {
       undo.added[name] = []
       rows.forEach((row, index) => {
         const decision = decisions[index]
-        if (decision === 'add') { writes.push(row); undo.added[name].push(row.id); result.added++ }
+        if (decision === 'add') { writes.push(revive(name, row)); undo.added[name].push(row.id); result.added++ }
         else if (decision === 'keep') result.kept++
         else if (decision !== 'same') { writes.push(row); ((undo.replaced[name] ??= []) as object[]).push(decision.replace); result.updated++ }
       })

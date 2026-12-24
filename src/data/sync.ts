@@ -225,7 +225,8 @@ export async function bindOldSyncState(config: SyncConfig, database = db) {
  * 把 GitHub 上的数据合并进本机：本机没有的加入；同一条取更新时间较新的；
  * 别的设备删掉的（且本机之后没再改过）删除。记下撤销信息，可以用「撤销上次同步」还原。
  */
-async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string, { first = false } = {}) {
+async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string, state: SyncState) {
+  const first = !state.at
   // 新设备自带的默认场景时间总是比 GitHub 上的新。第一次同步时，没动过的默认场景让位给已有的数据。
   const seeded = new Set(defaultScenes.map(scene => sceneIdFor(scene.tag)))
   const localStamp = (name: Table, row: Row) => first && name === 'scenes' && seeded.has(row.id) && stamp(row) === row.createdAt ? '' : stamp(row)
@@ -255,6 +256,8 @@ async function applyRemote(backup: Backup, deleted: Tombstones, database: Kotoba
       undo.removed[name] = doomed
       result.removed += doomed.length
     }
+    // 拉下来的先记住：之后上传没成功、又在本机删掉时，才知道是删除，不会又从 GitHub 拉回来。
+    await database.settings.put({ id: 'sync-state', value: { ...state, base: withRows(state.base, backup) } })
     // 别的设备删了词，这里还没同步的复习记录跟着删，否则文件里会有找不到词的记录。
     undo.removed.reviewLog.push(...await dropOrphans(database))
     if (result.added || result.updated || result.removed) await database.settings.put({ id: 'sync-undo', value: undo })
@@ -284,11 +287,16 @@ export async function undoLastSync(database: KotobaDB = db, now = new Date()) {
   })
 }
 
-/** 删除找不到对应词条的复习记录。 */
-function dropOrphans(database: KotobaDB) {
-  return database.transaction('rw', [database.entries, database.reviewLog], async () => {
+/** 删除找不到对应词条的复习记录。先只读检查，没有时不占着写入。 */
+async function dropOrphans(database: KotobaDB) {
+  const find = async () => {
     const known = new Set(await database.entries.toCollection().primaryKeys())
-    const orphans = await database.reviewLog.filter(log => !known.has(log.entryId)).toArray()
+    return database.reviewLog.filter(log => !known.has(log.entryId)).toArray()
+  }
+  const stores = [database.entries, database.reviewLog]
+  if (!(await database.transaction('r', stores, find)).length) return []
+  return database.transaction('rw', stores, async () => {
+    const orphans = await find()
     await database.reviewLog.bulkDelete(orphans.map(log => log.id))
     return orphans
   })
@@ -297,6 +305,11 @@ function dropOrphans(database: KotobaDB) {
 async function digest(text: string) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
   return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** 本机有过的记录，加上这份数据里的。 */
+function withRows(base: SyncState['base'], backup: Backup) {
+  return Object.fromEntries(tables.map(name => [name, [...new Set([...base[name], ...(backup[name] as Row[]).map(row => row.id)])]])) as SyncState['base']
 }
 
 /** 已知的删除记录，加上本机自上次同步以来删掉的。 */
@@ -333,7 +346,7 @@ export async function syncNow(config: SyncConfig, cancel?: AbortSignal, database
   const total: SyncResult = { added: 0, updated: 0, removed: 0, pushed: false }
   for (let attempt = 0; attempt < 3; attempt++) {
     const time = now.toISOString()
-    const state = await readState(database, config)
+    const state = { ...await readState(database, config), destination: destinationKey(config) }
     const remote = await readRemote(config, fetcher, state.sha)
     let parsed: ReturnType<typeof parseRemote> | undefined
     let remoteHash = remote ? state.hash : undefined
@@ -342,10 +355,13 @@ export async function syncNow(config: SyncConfig, cancel?: AbortSignal, database
       remoteHash = parsed.repaired ? undefined : await digest(canonical({ backup: { ...parsed.backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
     }
     // 下载期间本机可能又有改动，合并前才统计删除。
-    const deleted = localDeleted(state, await exportBackup(database), time)
+    const before = await exportBackup(database)
+    const deleted = localDeleted(state, before, time)
+    let base = withRows(state.base, before)
     if (parsed) {
       mergeDeleted(deleted, parsed.deleted)
-      const result = await applyRemote(parsed.backup, deleted, database, time, { first: !state.at })
+      const result = await applyRemote(parsed.backup, deleted, database, time, state)
+      base = withRows(base, parsed.backup)
       total.added += result.added
       total.updated += result.updated
       total.removed += result.removed
@@ -353,14 +369,17 @@ export async function syncNow(config: SyncConfig, cancel?: AbortSignal, database
 
     await dropOrphans(database)
     const local = await exportBackup(database)
+    // 合并的同时用户删掉的，也算删除。
+    mergeDeleted(deleted, localDeleted({ ...state, base }, local, time))
     // 合并后本机还在的记录（删除之后又改过或重新加入的）不再算删除。
     for (const name of tables) for (const row of local[name] as Row[]) delete deleted[name][row.id]
     const content = { backup: { ...local, exportedAt: '' }, deleted }
     const hash = await digest(canonical(content))
-    const base = Object.fromEntries(tables.map(name => [name, (local[name] as Row[]).map(row => row.id)])) as Record<Table, string[]>
     let sha = remote?.sha
     if (hash !== remoteHash) {
       try { parseBackup(local) } catch (error) { throw new Error('本机有一条数据不完整，为了不弄坏 GitHub 上的文件，这次没有上传。' + (error instanceof Error ? error.message : '')) }
+      // 可能传上去了却没收到回应：先记住传了哪些，之后在本机删掉才不会又回来。
+      await database.settings.put({ id: 'sync-state', value: { ...state, base: withRows(base, local) } })
       const file = { format: syncFormat, version: 1, savedAt: time, backup: { ...local, stories: undefined }, stories: local.stories, deleted }
       try {
         sha = await writeRemote(config, JSON.stringify(file) + '\n',
@@ -371,7 +390,7 @@ export async function syncNow(config: SyncConfig, cancel?: AbortSignal, database
       }
       total.pushed = true
     }
-    await database.settings.put({ id: 'sync-state', value: { destination: destinationKey(config), sha, hash, at: time, base, deleted } satisfies SyncState })
+    await database.settings.put({ id: 'sync-state', value: { destination: destinationKey(config), sha, hash, at: time, base: withRows(empty(() => []), local), deleted } satisfies SyncState })
     return total
   }
   throw new Error('GitHub 上的文件一直在被其他设备修改，请稍后再同步。')

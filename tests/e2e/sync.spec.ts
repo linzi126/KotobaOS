@@ -30,12 +30,11 @@ async function add(page: Page, text: string, meaning: string) {
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByText('已收录「' + text + '」')).toBeVisible()
 }
-/** 切到别的应用。 */
-const leave = (page: Page) => page.evaluate(() => {
-  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+/** 切到别的应用、再回来。 */
+const show = (page: Page, state: 'hidden' | 'visible') => page.evaluate(state => {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
   document.dispatchEvent(new Event('visibilitychange'))
-  Reflect.deleteProperty(document, 'visibilityState')
-})
+}, state)
 const saved = () => (JSON.parse(remote.text).backup.entries as { text: string }[]).map(row => row.text).sort()
 
 test('GitHub 同步：连接一次；收录后在后台自动上传，不弹提示；另一台扫码连接，打开就是最新；令牌失效后重新连接', async ({ browser }) => {
@@ -76,14 +75,17 @@ test('GitHub 同步：连接一次；收录后在后台自动上传，不弹提�
   await laptop.goto('/#/library')
   await expect(laptop.getByText('先简单（回复）')).toBeVisible()
 
-  // 收录后不弹提示：停下来一会儿在后台自动上传，切出应用时马上上传。
+  // 收录后不弹提示：停下来几秒后在后台自动上传。
   await add(phone, '予約', '预约')
   await phone.goto('/#/')
-  await expect.poll(() => saved(), { timeout: 22_000 }).toEqual(['予約', '取り急ぎ'].sort())
+  await expect.poll(() => saved(), { timeout: 12_000 }).toEqual(['予約', '取り急ぎ'].sort())
   await expect(prompt).toHaveCount(0)
+  // 切到别的应用后不同步（手机会冻结它，冻在一半会锁住词库），回来马上接着传。
   await add(phone, '電車', '电车')
-  await phone.waitForTimeout(500)
-  await leave(phone)
+  await show(phone, 'hidden')
+  await phone.waitForTimeout(6000)
+  expect(saved()).toEqual(['予約', '取り急ぎ'].sort())
+  await show(phone, 'visible')
   await expect.poll(() => saved(), { timeout: 5000 }).toEqual(['予約', '取り急ぎ', '電車'].sort())
 
   // 另一台打开时自动拿到新数据，页面直接更新，不用点。
@@ -97,9 +99,7 @@ test('GitHub 同步：连接一次；收录后在后台自动上传，不弹提�
   await laptop.getByRole('button', { name: '删除这条表达' }).click()
   await laptop.getByRole('button', { name: '确认删除' }).click()
   await expect(laptop.getByRole('button', { name: '确认删除' })).toHaveCount(0)
-  await laptop.waitForTimeout(500)
-  await leave(laptop)
-  await expect.poll(() => saved(), { timeout: 5000 }).toEqual(['予約', '電車'].sort())
+  await expect.poll(() => saved(), { timeout: 12_000 }).toEqual(['予約', '電車'].sort())
 
   // 令牌过期：提示重新连接，本机数据不变。
   remote.expired = true
@@ -159,4 +159,26 @@ test('GitHub 不回应时页面照常能用，失败后说明，恢复后能重�
   await now.click()
   await expect(section.getByRole('status').first()).toContainText('已保存到 GitHub')
   expect(saved()).toEqual(['予約', '電車'].sort())
+})
+
+test('同步到一半切到别的应用：线程马上停下、不报错，回来接着同步', async ({ browser }) => {
+  Object.assign(remote, { sha: '', text: '', expired: false, hang: false })
+  const page = await device(await browser.newContext())
+  await page.goto('/#/settings')
+  const section = page.getByRole('region', { name: 'GitHub 同步' })
+  await section.getByLabel('访问令牌，或另一台手机的同步链接').fill('github_pat_e2e_token')
+  await section.getByRole('button', { name: '连接', exact: true }).click()
+  await expect(section.getByRole('button', { name: '立即同步' })).toBeEnabled()
+  await add(page, '予約', '预约')
+  await page.goto('/#/settings')
+  remote.hang = true
+  const sent = page.waitForRequest('https://api.github.com/**')
+  await section.getByRole('button', { name: '立即同步' }).click()
+  await sent
+  await show(page, 'hidden')
+  await expect.poll(() => page.workers().length).toBe(0)
+  await expect(section.getByRole('status').first()).not.toContainText(/正在同步|连不上|停下/)
+  remote.hang = false
+  await show(page, 'visible')
+  await expect.poll(() => saved(), { timeout: 5000 }).toEqual(['予約'])
 })
