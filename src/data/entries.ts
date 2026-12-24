@@ -152,7 +152,7 @@ const cloneFields = ['text', 'reading', 'meaning', 'example', 'exampleMeaning', 
  * 别的设备可能已经手动删掉了其中一条，先拉下来才不会把剩下的那条也删掉。
  */
 export async function mergeClones(database = db, now = new Date()) {
-  return database.transaction('rw', [database.entries, database.reviewLog], async () => {
+  const clones = async () => {
     const groups = new Map<string, Entry[]>()
     for (const entry of await database.entries.toArray()) {
       const key = JSON.stringify(cloneFields.map(name => entry[name]))
@@ -160,9 +160,13 @@ export async function mergeClones(database = db, now = new Date()) {
       if (group) group.push(entry)
       else groups.set(key, [entry])
     }
+    return [...groups.values()].filter(group => group.length > 1)
+  }
+  // 启动时会调用：先只读检查，不和其他页面抢写入。
+  if (!(await clones()).length) return 0
+  return database.transaction('rw', [database.entries, database.reviewLog], async () => {
     let removed = 0
-    for (const group of groups.values()) {
-      if (group.length < 2) continue
+    for (const group of await clones()) {
       const [keep, ...rest] = group.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || (a.id < b.id ? -1 : 1))
       const fresh = rest.filter(entry => entry.card.state === 0 && entry.card.reps === 0)
       const reviewed = new Set((await database.reviewLog.where('entryId').anyOf(fresh.map(entry => entry.id)).toArray()).map(log => log.entryId))

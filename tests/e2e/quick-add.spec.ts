@@ -52,11 +52,17 @@ test('整理到一半去别的页面，回来全都整理好了，不重复', as
 
 test('整理到一半刷新，没整理完的留在输入框，接着整理不重复', async ({ page }) => {
   await page.goto('/#/add')
-  await slowDictionary(page, 400)
+  // 第一个词的词典已经读过，后面的一直没有回应：刷新时一定还有没整理完的。
+  await organize(page, '薬局')
+  await page.getByRole('article', { name: '待确认：薬局' }).getByRole('button', { name: '跳过' }).click()
+  await expect(page.locator('article.draft')).toHaveCount(0)
+  await page.route(/\/(jlpt|lookup)\//, () => undefined)
   await organize(page, '薬局\n会社\n学校\n銀行\n空港')
-  await expect.poll(async () => (await cards(page)).length, { timeout: 10_000 }).toBeGreaterThan(0)
+  await expect(page.locator('article.draft')).toHaveCount(1)
   await page.reload()
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await expect(input(page)).not.toHaveValue('')
+  await expect(input(page)).not.toHaveValue(/薬局/)
   await page.getByRole('button', { name: '整理', exact: true }).click()
   await expect(page.locator('article.draft')).toHaveCount(5, { timeout: 15_000 })
   await expect(input(page)).toHaveValue('')

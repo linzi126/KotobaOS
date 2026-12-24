@@ -23,15 +23,20 @@ const builtinSceneTags: [id: string, label: string, parent?: string][] = [
 ]
 
 const icons: Record<string, string> = {
-  'scene:daily': '🌤️', 'scene:restaurant': '🍜', 'scene:work': '💼', 'scene:meeting': '🗣️', 'scene:mail': '✉️',
-  'scene:requirements': '📝', 'scene:design': '📐', 'scene:development': '💻', 'scene:testing': '🧪', 'scene:incident': '🚨',
-  'scene:social': '💬', 'scene:shopping': '🛍️', 'scene:medical': '🏥', 'scene:school': '🏫', 'scene:family': '👨‍👩‍👧',
-  'scene:bank': '🏦', 'scene:government': '🏛️', 'scene:transport': '🚃', 'scene:housing': '🏠', 'scene:sports': '⚽', 'scene:fun': '🎮',
-  'scene:colleague': '☕', 'scene:news': '📰',
+  'scene:daily': '日', 'scene:restaurant': '食', 'scene:work': '仕', 'scene:meeting': '会', 'scene:mail': '文', 'scene:requirements': '要',
+  'scene:design': '設', 'scene:development': '技', 'scene:testing': '試', 'scene:incident': '障', 'scene:social': '話', 'scene:shopping': '買',
+  'scene:medical': '医', 'scene:school': '学', 'scene:family': '家', 'scene:bank': '銀', 'scene:government': '役', 'scene:transport': '駅',
+  'scene:housing': '住', 'scene:sports': '動', 'scene:fun': '遊', 'scene:colleague': '談', 'scene:news': '報',
 }
+/** 旧版场景数据里存的是表情，现在只存一个字。 */
+const oldIcons: Record<string, string> = {
+  '🌤️': '日', '🍜': '食', '💼': '仕', '🗣️': '会', '✉️': '文', '📝': '要', '📐': '設', '💻': '技', '🧪': '試', '🚨': '障', '💬': '話',
+  '🛍️': '買', '🏥': '医', '🏫': '学', '👨‍👩‍👧': '家', '🏦': '銀', '🏛️': '役', '🚃': '駅', '🏠': '住', '⚽': '動', '🎮': '遊', '☕': '談', '📰': '報',
+}
+export const plainIcon = (icon: string) => icon === '📁' ? '' : oldIcons[icon] ?? icon
 const groupNames: Record<string, string> = { 'scene:daily': '生活', 'scene:work': '职场' }
 
-export function sceneIcon(tagId: string) { return icons[tagId] ?? '📁' }
+export function sceneIcon(tagId: string) { return icons[tagId] ?? '' }
 
 /** 新用户的默认场景。 */
 export const defaultScenes: { tag: string; name: string; group: string }[] = [

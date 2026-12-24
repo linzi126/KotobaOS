@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, deleteEntry, patchEntry, type EntryInput, mergeClones } from '../src/data/entries'
 import { gradeEntry, undoReview } from '../src/data/review'
-import { ensureDefaultScenes } from '../src/data/scenes'
+import { dropEmojiIcons, ensureDefaultScenes } from '../src/data/scenes'
 import { bindOldSyncState, configFromInput, parseSyncCode, syncRepo, syncLink, syncNow, syncTimeouts, undoLastSync, type SyncConfig } from '../src/data/sync'
 
 const base: EntryInput = { text: '', reading: '', meaning: '', example: '', exampleMeaning: '', note: '', source: '', sceneIds: [] }
@@ -270,6 +270,30 @@ describe('大词库和重复词条', () => {
     Object.assign(github.store, { text: JSON.stringify(file), sha: 'broken' })
     expect(await syncNow(config, undefined, laptop, github.fetcher)).toMatchObject({ added: 2, pushed: true })
     expect(JSON.parse(github.store.text).backup.reviewLog).toHaveLength(1)
+  })
+
+  it('旧版存的表情图标：本机和 GitHub 上都换成字，不算改动，不来回上传', async () => {
+    const github = fakeGitHub()
+    await ensureDefaultScenes(phone, new Date('2026-01-01'))
+    const scenes = await phone.scenes.toArray()
+    expect(JSON.stringify(scenes)).not.toMatch(/\p{Extended_Pictographic}/u)
+    const meal = scenes.find(scene => scene.icon === '食')!
+    await syncNow(config, undefined, phone, github.fetcher)
+    const file = JSON.parse(github.store.text)
+    for (const scene of file.backup.scenes) scene.icon = scene.id === meal.id ? '🍜' : scene.icon
+    file.backup.scenes.push({ ...meal, id: 'mine', name: '健身房', icon: '📁' })
+    Object.assign(github.store, { text: JSON.stringify(file), sha: 'old' })
+    await phone.scenes.update(meal.id, { icon: '🍜' })
+
+    expect(await dropEmojiIcons(phone)).toBe(1)
+    expect(await phone.scenes.get(meal.id)).toEqual(meal)
+    expect(await syncNow(config, undefined, phone, github.fetcher)).toMatchObject({ added: 1, updated: 0, pushed: true })
+    expect(github.store.text).not.toMatch(/\p{Extended_Pictographic}/u)
+    expect((await phone.scenes.get('mine'))?.icon).toBe('')
+    await syncNow(config, undefined, laptop, github.fetcher)
+    const puts = github.store.puts
+    for (const device of [phone, laptop, phone]) await syncNow(config, undefined, device, github.fetcher)
+    expect(github.store.puts).toBe(puts)
   })
 
   it('撤销评分后两台设备一致，不来回上传；修改时间相同、内容不同的也会统一', async () => {

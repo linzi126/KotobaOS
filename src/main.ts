@@ -3,7 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { clearChunkReloadFlag, reloadForMissingChunk, rememberVersion } from './pwa'
 import App from './App.vue'
 import Home from './views/Home.vue'
-import { ensureDefaultScenes } from './data/scenes'
+import { dropEmojiIcons, ensureDefaultScenes } from './data/scenes'
 import { clearStoredApiKey, loadPreferences } from './data/settings'
 import { startStore } from './store'
 import { startAutoSync, syncConfig } from './sync-runner'
@@ -51,6 +51,7 @@ async function prepare() {
     void globalThis.caches?.delete('kotoba-pictures-20261224').catch(() => undefined)
     await loadPreferences()
     await ensureDefaultScenes()
+    await dropEmojiIcons()
     const { dropEnglish, mergeClones } = await import('./data/entries')
     await dropEnglish()
     // 连着 GitHub 时，等同步拉到最新再合并（见 sync-runner.ts）。

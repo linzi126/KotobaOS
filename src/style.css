@@ -489,6 +489,12 @@ mark { padding: .05em .12em; border-radius: 5px; background: color-mix(in srgb, 
 .listen-button, .sound-mark { display: inline-grid; place-items: center; width: 6rem; height: 6rem; padding: 0; border-radius: 50%; background: var(--tone-soft); color: var(--tone); }
 .listen-button .icon, .sound-mark .icon { width: 2.6rem; height: 2.6rem; }
 .listen-button:hover:not(:disabled), .listen-button.sounding { background: var(--accent); color: var(--on-accent); }
+.listen-button.small { width: 3.4rem; height: 3.4rem; }
+.listen-button.small .icon { width: 1.5rem; height: 1.5rem; }
+.dictation-title { margin: 0; color: var(--ink-2); font-size: 1rem; font-weight: 600; text-align: center; }
+.listen .target, .listen .muted { margin: 0; text-align: center; }
+.listen .target.sentence.long { font-size: 1.08rem; line-height: 1.7; }
+.blank { display: inline-block; width: 4.2em; height: 1.2em; margin: 0 .2em; border-bottom: 2px solid var(--tone); border-radius: 6px 6px 0 0; background: var(--tone-soft); vertical-align: -.2em; }
 .sound-mark { width: 4.5rem; height: 4.5rem; margin-bottom: 1rem; }
 .sound-mark .icon { width: 2rem; height: 2rem; }
 .dictation-input { font-size: 1.35rem; min-height: 3.2rem; text-align: center; }
