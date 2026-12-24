@@ -40,7 +40,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         importScripts: ['sw-legacy.js', 'sw-release.js'],
         clientsClaim: true,
-        globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json', 'jlpt/jlpt-*.json', 'jlpt-deck/n*.json', 'lookup/index.json'],
+        globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json', 'jlpt/jlpt-*.json', 'jlpt-deck/n*.json', 'lookup/index.json', 'lookup/kanji.json'],
         globIgnores: ['morphology/**'],
         navigateFallbackDenylist: [/\/morphology\//],
         // 分词词典较大，首次推测读音时下载，之后离线可用。

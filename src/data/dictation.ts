@@ -1,10 +1,12 @@
 // 单词听写：每个词分三步，听懂 → 会写 → 会用，答对进一步，答错退一步。
 // 结果不改变复习间隔，答错的由页面提前到今天复习。
+import { kanjiReadings, type KanjiReadings } from './lookup'
 import { formIn } from './reader'
 import { toHiragana } from './reading'
 import type { Entry } from './schema'
 import { normalized } from './search-keys'
 import { isDue, isNew, mastery } from './srs'
+import { within } from './within'
 
 /** 题型：听读音想意思、看中文写日语、听读音写日语、例句填空。 */
 export type DictationKind = 'meaning' | 'recall' | 'listen' | 'fill'
@@ -106,14 +108,56 @@ export function dictationCorrect(answer: string, entry: Pick<Entry, 'text' | 're
   return Boolean(value) && (value === key(entry.text) || value === key(entry.reading))
 }
 
-/** 填空：填原形，或例句里变形后的写法（汉字、假名都行）。 */
-export function fillCorrect(answer: string, entry: Entry) {
-  if (dictationCorrect(answer, entry)) return true
+/** 例句里变形后的写法和读音。 */
+function inflectedForm(entry: Entry) {
   const form = blankIn(entry)?.form
-  if (!form || form === entry.text) return false
+  if (!form || form === entry.text) return undefined
   const ending = entry.text.startsWith(form) ? entry.text.slice(form.length) : ''
   const reading = ending && entry.reading.endsWith(ending) ? entry.reading.slice(0, -ending.length) : ''
-  return dictationCorrect(answer, { text: form, reading })
+  return { text: form, reading }
+}
+/** 填空：填原形，或例句里变形后的写法（汉字、假名都行）。 */
+export function fillCorrect(answer: string, entry: Entry) {
+  const form = inflectedForm(entry)
+  return dictationCorrect(answer, entry) || Boolean(form && dictationCorrect(answer, form))
+}
+
+/** 混着汉字和假名的写法能不能念成这串假名。 */
+function readsAs(written: string, kana: string, readings: KanjiReadings): boolean {
+  if (!written || !kana) return written === kana
+  if (!han.test([...written][0]!)) return written[0] === kana[0] && readsAs(written.slice(1), kana.slice(1), readings)
+  for (const [run, sounds] of readings) if (written.startsWith(run)) for (const sound of sounds) {
+    if (kana.startsWith(sound) && readsAs(written.slice(run.length), kana.slice(sound.length), readings)) return true
+  }
+  return false
+}
+/** 有没有可能是另一种写法：不用查词典就能排除大多数写错的。 */
+function maySame(answer: string, entry: Pick<Entry, 'text' | 'reading'>) {
+  const [written, text] = [key(answer), key(entry.text)]
+  const lacks = (from: string, other: string) => [...from].some(char => han.test(char) && !other.includes(char))
+  if (!written || (lacks(text, written) && lacks(written, text))) return false
+  return han.test(written) || (han.test(text) && !entry.reading.trim())
+}
+/**
+ * 同一个词的另一种写法：ともいえる / とも言える、打ち合わせ / 打ちあわせ / 打合せ。
+ * 原文的汉字换成了别的汉字（会計 / 会形）是写错，念得一样也不算。
+ */
+export function sameWord(answer: string, entry: Pick<Entry, 'text' | 'reading'>, readings: KanjiReadings) {
+  const [written, text, reading] = [key(answer), key(entry.text), key(entry.reading)]
+  if (!maySame(answer, entry)) return false
+  const kana = reading || text
+  if (!han.test(kana)) return readsAs(written, kana, readings)
+  // 词条有汉字却没填读音时，反过来看词条能不能念成写的假名。
+  return !han.test(written) && readsAs(text, written, readings)
+}
+/** 直接比对不上时，查离线词典看是不是同一个词的另一种写法。词典打不开时按没对上算。 */
+export async function dictationSame(answer: string, entry: Entry, kind: DictationKind) {
+  const form = kind === 'fill' ? inflectedForm(entry) : undefined
+  const targets = [entry, form].filter(item => item !== undefined).filter(item => maySame(answer, item))
+  if (!targets.length) return false
+  const text = key(answer) + ' ' + key(entry.text)
+  const readings = await within(kanjiReadings(text), 3000, new Map() as KanjiReadings)
+  return targets.some(item => sameWord(answer, item, readings))
 }
 
 const unvoiced = (text: string) => text.normalize('NFD').replace(/[\u3099\u309a]/gu, '')
