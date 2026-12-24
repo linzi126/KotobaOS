@@ -95,6 +95,16 @@ python -I scripts/build-lookup.py <jmdict-eng-3.6.2+20261208010459.json.zip> <ja
 - 资源约 17 MB，第一次用时下载，之后从缓存读取。
 - `npm run dev` / `npm run build` 之前，由 `scripts/prepare-morphology.mjs` 复制。
 
+## 单词插图
+
+- 来源：Microsoft Fluent Emoji（3D），MIT 许可，取自 npm 包 `@lobehub/fluent-emoji-3d` 1.1.0 的 WebP 文件，见 `public/pictures/NOTICE.txt`。
+- `design/pictures.txt` 是人工挑选的「图 → 词」对照，`scripts/build-pictures.mjs` 由它生成 `public/pictures/` 和 `src/data/pictures.json`。共 555 张图、1,538 个词，约 3.6 MB，看到哪张下载哪张，之后离线可用。
+- 短语和句子用里面最长的、有图的词；对不上就没有图。
+
+## 拆开看
+
+`src/data/breakdown.ts` 在句子里找 JLPT 词库收录的词，用 `inflect.ts` 把变形对回词典里的写法，读音和意思都取自词库。查不到的词不列出来，也不解释语法。
+
 ## 外部查词
 
 收录表单和确认卡上的「MOJi」按钮会打开 `https://www.mojidict.com/searchText/<词>`。MOJi 的接口只允许它自己的网站跨域访问，`3parts/MOJiBobPlugin` 用的是模拟官方 App 的私有接口，所以应用不直接调用 MOJi 接口，只跳转网页。

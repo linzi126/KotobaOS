@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionMark from '../components/SectionMark.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
@@ -46,7 +47,7 @@ function clear() { query.value = ''; sceneId.value = ''; level.value = ''; kind.
 
 <template>
   <header class="page-head">
-    <h1>词库</h1>
+    <SectionMark icon="library" /><h1>词库</h1>
     <div class="actions">
       <RouterLink class="button ghost" to="/jlpt">JLPT 词库</RouterLink>
     </div>

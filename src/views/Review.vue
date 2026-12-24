@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import SentenceWords from '../components/SentenceWords.vue'
+import WordPicture from '../components/WordPicture.vue'
+import MarkedText from '../components/MarkedText.vue'
+import { sizeClass } from '../text-size'
 import type { Grade } from 'ts-fsrs'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -152,10 +156,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <div v-show="!revealed" class="prompt">
       <template v-if="current.mode === 'recognize' || current.mode === 'legacy'">
         <p v-if="preferences.showReading && current.entry.reading && current.entry.reading !== current.entry.text" class="reading" lang="ja">{{ current.entry.reading }}</p>
-        <p class="target" lang="ja">{{ current.entry.text }} <SpeakButton :text="current.entry.text" /></p>
+        <p class="target" :class="sizeClass(current.entry.text)" lang="ja">{{ current.entry.text }} <SpeakButton :text="current.entry.text" /></p>
       </template>
       <template v-else-if="current.mode === 'produce'">
-        <p class="target zh">{{ current.entry.meaning }}</p>
+        <WordPicture :key="current.entry.id" :entry="current.entry" />
+        <p class="target zh" :class="sizeClass(current.entry.meaning)">{{ current.entry.meaning }}</p>
       </template>
       <template v-else>
         <p class="target sentence" lang="ja">{{ clozeText(current.entry) }}</p>
@@ -179,17 +184,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
     <div v-else class="answer">
       <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '写对了' : '你写的是：' + answer }}</p>
+      <WordPicture :key="current.entry.id" :entry="current.entry" />
       <p v-if="current.entry.reading && current.entry.reading !== current.entry.text" class="reading" lang="ja">{{ current.entry.reading }}</p>
-      <p class="target" lang="ja">{{ current.entry.text }} <SpeakButton ref="speaker" :text="current.entry.text" /></p>
-      <p class="meaning">{{ current.entry.meaning || '（还没有中文意思）' }}</p>
+      <p class="target" :class="sizeClass(current.entry.text)" lang="ja">{{ current.entry.text }} <SpeakButton ref="speaker" :text="current.entry.text" /></p>
+      <p class="meaning" :class="sizeClass(current.entry.meaning)">{{ current.entry.meaning || '（还没有中文意思）' }}</p>
       <div v-if="current.entry.example && current.mode !== 'cloze'" class="example">
-        <p lang="ja">{{ current.entry.example }} <SpeakButton :text="current.entry.example" label="朗读原句" /></p>
+        <p lang="ja"><MarkedText :sentence="current.entry.example" :word="current.entry.text" /> <SpeakButton :text="current.entry.example" label="朗读原句" /></p>
         <p v-if="current.entry.exampleMeaning" class="muted">{{ current.entry.exampleMeaning }}</p>
       </div>
       <div v-else-if="current.mode === 'cloze'" class="example">
-        <p lang="ja">{{ current.entry.example }}</p>
+        <p lang="ja"><MarkedText :sentence="current.entry.example" :word="current.entry.text" /></p>
         <p v-if="current.entry.exampleMeaning" class="muted">{{ current.entry.exampleMeaning }}</p>
       </div>
+      <SentenceWords :key="current.entry.id" :entry="current.entry" />
       <p v-if="current.entry.note" class="note">{{ current.entry.note }}</p>
       <RouterLink class="small-link" :to="'/entry/' + current.entry.id">编辑这条</RouterLink>
 

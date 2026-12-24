@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import WordPicture from '../components/WordPicture.vue'
+import MarkedText from '../components/MarkedText.vue'
+import { sizeClass } from '../text-size'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import SpeakButton from '../components/SpeakButton.vue'
@@ -108,8 +111,9 @@ async function saveUnknown() {
   <section v-else-if="current" class="card review-card">
     <p v-show="!revealed" class="question">{{ direction === 'produce' ? `在${scene?.name ?? '这个场景'}里，你会怎么说？` : '这是什么意思？' }}</p>
     <div v-show="!revealed" class="prompt">
-      <p v-if="direction === 'produce'" class="target zh">{{ current.meaning }}</p>
-      <p v-else class="target" lang="ja">{{ current.text }} <SpeakButton :text="current.text" /></p>
+      <WordPicture v-if="direction === 'produce'" :key="current.id" :entry="current" />
+      <p v-if="direction === 'produce'" class="target zh" :class="sizeClass(current.meaning)">{{ current.meaning }}</p>
+      <p v-else class="target" :class="sizeClass(current.text)" lang="ja">{{ current.text }} <SpeakButton :text="current.text" /></p>
     </div>
     <label v-if="direction === 'produce' && !revealed" class="field">
       <span class="label">写下或说出来（可选）</span>
@@ -118,10 +122,11 @@ async function saveUnknown() {
     <div v-if="!revealed" class="actions"><button type="button" class="primary wide" @click="revealed = true">看答案</button></div>
     <div v-else class="answer">
       <p v-if="typedCorrect !== undefined" :class="typedCorrect ? 'ok' : 'miss'">{{ typedCorrect ? '写对了' : '你写的是：' + answer }}</p>
+      <WordPicture :key="current.id" :entry="current" />
       <p v-if="current.reading && current.reading !== current.text" class="reading" lang="ja">{{ current.reading }}</p>
-      <p class="target" lang="ja">{{ current.text }} <SpeakButton :text="current.text" /></p>
+      <p class="target" :class="sizeClass(current.text)" lang="ja">{{ current.text }} <SpeakButton :text="current.text" /></p>
       <p class="meaning">{{ current.meaning }}</p>
-      <p v-if="current.example" class="example" lang="ja">{{ current.example }}</p>
+      <p v-if="current.example" class="example" lang="ja"><MarkedText :sentence="current.example" :word="current.text" /></p>
       <p v-if="current.note" class="note">{{ current.note }}</p>
       <div class="ratings two">
         <button type="button" class="rate rate-1" @click="mark(false)">还不熟</button>

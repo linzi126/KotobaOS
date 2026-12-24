@@ -71,6 +71,8 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 ## 界面检查
 
 - 界面改动后，用手机（Pixel 7）和电脑宽度、浅色和深色各截一遍主要页面：首页（空 / 有收录）、场景、复习（题目 / 答案）、词库、词条、收录、读物、设置。
+- 同时看一条单词和一条二十字以上的句子：字号、换行、插图、「拆开看」和评分按钮都不能互相挤占或遮住。
+- 改了 `design/pictures.txt` 后运行 `node scripts/build-pictures.mjs <图片目录>`，不能有「没有图片」或「重复」的提示。
 
 ## 精选短文与主题
 

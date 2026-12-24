@@ -1,10 +1,10 @@
 <template>
   <a class="skip" href="#main" @click.prevent="focusMain">跳到主要内容</a>
-  <div class="shell">
+  <div class="shell" :class="{ inner: route.path !== '/' && section !== 'settings' }">
     <header class="topbar">
       <RouterLink class="brand" to="/"><img :src="logo" width="30" height="30" alt=""><span lang="ja">ことば帖</span></RouterLink>
       <nav class="tabs" aria-label="主导航">
-        <RouterLink v-for="tab in tabs" :key="tab.to" :to="tab.to" class="tab" :class="{ active: isActive(tab.to), add: tab.to === '/add' }"
+        <RouterLink v-for="tab in tabs" :key="tab.to" :to="tab.to" class="tab" :class="[tab.tone && 'tone-' + tab.tone, { active: isActive(tab.to), add: tab.to === '/add' }]"
           :aria-label="tab.to === '/add' ? '收录新表达' : undefined"
           :aria-current="isActive(tab.to) ? 'page' : undefined">
           <AppIcon :name="tab.icon" /><span class="tab-label">{{ tab.label }}</span>
@@ -15,7 +15,7 @@
         <AppIcon name="sliders" /><span>设置</span>
       </RouterLink>
     </header>
-    <main id="main" ref="main" tabindex="-1">
+    <main id="main" ref="main" tabindex="-1" :data-section="section">
       <PwaUpdate /><UpdateNotice /><SyncPrompt />
       <p v-if="loadError" class="notice error" role="alert">{{ loadError }}</p>
       <div v-else-if="loadSlow" class="notice error" role="alert">
@@ -42,18 +42,21 @@ const logo = import.meta.env.BASE_URL + 'kotoba-pocket-icon-192.png'
 const route = useRoute()
 const main = ref<HTMLElement>()
 const reopen = () => window.location.reload()
-const tabs: { to: string; label: string; icon: IconName }[] = [
-  { to: '/', label: '场景', icon: 'map' },
-  { to: '/read?tab=featured', label: '读物', icon: 'book' },
+const tabs: { to: string; label: string; icon: IconName; tone?: string }[] = [
+  { to: '/', label: '场景', icon: 'map', tone: 'blue' },
+  { to: '/read?tab=featured', label: '读物', icon: 'book', tone: 'green' },
   { to: '/add', label: '收录', icon: 'plus' },
-  { to: '/review', label: '复习', icon: 'review' },
-  { to: '/library', label: '词库', icon: 'library' },
+  { to: '/review', label: '复习', icon: 'review', tone: 'coral' },
+  { to: '/library', label: '词库', icon: 'library', tone: 'amber' },
 ]
 const owners: Record<string, string> = { scene: '/', drill: '/', dictation: '/review', read: '/read?tab=featured', scenes: '/', entry: '/library', jlpt: '/library', listen: '/library', inbox: '/settings' }
-function isActive(path: string) {
+const owner = computed(() => {
   const first = route.path.split('/')[1] ?? ''
-  return (owners[first] ?? '/' + first) === path
-}
+  return owners[first] ?? '/' + first
+})
+const isActive = (path: string) => owner.value === path
+// 板块颜色：场景和收录蓝、读物绿、复习红、词库黄。
+const section = computed(() => /^\/(\w*)/u.exec(owner.value)?.[1] || 'home')
 const dueCount = computed(() => entries.value.filter(entry => isDue(entry, now.value)).length)
 function focusMain() { main.value?.focus() }
 watchEffect(() => {

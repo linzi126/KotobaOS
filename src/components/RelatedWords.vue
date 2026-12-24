@@ -14,7 +14,7 @@ const mine = computed(() => {
   const others = entries.value.filter(item => item.id !== props.entry.id)
   const byKanji = others.filter(item => chars.value.some(char => item.text.includes(char)))
   const byScene = others.filter(item => !byKanji.includes(item) && item.sceneIds.some(id => props.entry.sceneIds.includes(id)))
-  return { byKanji: byKanji.slice(0, 12), byScene: byScene.slice(0, 12) }
+  return { byKanji: byKanji.slice(0, 12), byScene: byScene.slice(0, 6) }
 })
 const collected = computed(() => new Set(entries.value.map(item => normalized(item.text))))
 const dictionary = ref<Hit[]>([])
@@ -25,7 +25,7 @@ watch(() => props.entry.text, async text => {
 
 <template>
   <section v-if="mine.byKanji.length || mine.byScene.length || dictionary.length" class="related card" aria-labelledby="related-title">
-    <div class="related-head"><span class="lab">词语关联</span><h2 id="related-title" class="t">和「{{ entry.text }}」相关</h2></div>
+    <div class="related-head"><span class="lab">词语关联</span><h2 id="related-title" class="t">{{ [...entry.text].length > 12 ? '相关的词' : `和「${entry.text}」相关` }}</h2></div>
     <div class="related-body">
       <template v-if="mine.byKanji.length">
         <h3>词库里共用汉字</h3>

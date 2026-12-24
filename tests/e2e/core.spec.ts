@@ -262,7 +262,7 @@ test('手机宽度：底部导航、收录按钮和页面不横向溢出', async
   await expect(nav).toBeVisible()
   const box = (await nav.boundingBox())!
   expect(box.y + box.height).toBeGreaterThan(740)
-  for (const name of ['复习', '词库', '设置', '场景']) {
+  for (const name of ['复习', '词库', '场景', '设置']) {
     await page.getByRole('banner').getByRole('link', { name: new RegExp(name) }).click()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
   }
@@ -296,7 +296,7 @@ test('JLPT 词库：按级别浏览、搜索，选词加入学习，撤销上次
   await page.getByLabel('搜索 JLPT 单词').fill('')
   await expect(page.getByLabel('真题频度')).toBeVisible()
   await page.getByLabel('真题频度').selectOption('1')
-  await page.getByRole('button', { name: '选前 10 个' }).click()
+  await page.getByRole('button', { name: '前 10 个' }).click()
   await expect(page.getByText('已选 10 个')).toBeVisible()
   await page.getByRole('button', { name: '加入学习…' }).click()
   await expect(page.getByText('将加入 10 个新词')).toBeVisible()

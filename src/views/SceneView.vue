@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import WordPicture from '../components/WordPicture.vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import SceneMark from '../components/SceneMark.vue'
+import ToolLink from '../components/ToolLink.vue'
 import MasteryBar from '../components/MasteryBar.vue'
 import { filterEntries } from '../data/entries'
 import { canDictate } from '../data/dictation'
@@ -10,6 +12,7 @@ import { mastery, masteryLabels, masteryOrder } from '../data/srs'
 import { searchEntries, searchRank } from '../data/search'
 import { preferences } from '../data/settings'
 import { entries, loaded, sceneById, stats } from '../store'
+import { sizeClass } from '../text-size'
 
 const route = useRoute()
 const id = String(route.params.id)
@@ -31,7 +34,7 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
 <template>
   <div v-if="scene">
     <header class="page-head scene-head">
-      <SceneMark :icon="scene.icon" :name="scene.name" size="lg" />
+      <SceneMark :icon="scene.icon" :name="scene.name" :group="scene.group" size="lg" />
       <div class="grow">
         <p class="kicker"><RouterLink to="/">场景</RouterLink> · {{ scene.group }}</p>
         <h1>{{ scene.name }}</h1>
@@ -43,13 +46,13 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
     <section class="card">
       <p class="scene-summary">{{ sceneStats.total }} 条表达<b v-if="sceneStats.due">{{ sceneStats.due }} 条待复习</b></p>
       <MasteryBar :stats="sceneStats" />
-      <div class="action-grid">
-        <RouterLink v-if="sceneStats.total" class="button primary" :to="'/drill/' + scene.id">场景演练</RouterLink>
-        <RouterLink v-if="sceneStats.total" class="button" :to="'/read/' + scene.id">场景读物</RouterLink>
-        <RouterLink v-if="canListen" class="button" :to="'/dictation?scene=' + scene.id">单词听写</RouterLink>
-        <RouterLink v-if="sceneStats.due" class="button" :to="'/review?scene=' + scene.id">只复习这个场景</RouterLink>
-        <RouterLink class="button" :class="{ primary: !sceneStats.total }" :to="'/add?scene=' + scene.id">收录到这里</RouterLink>
+      <div class="tools">
+        <ToolLink v-if="sceneStats.total" :to="'/drill/' + scene.id" icon="chat" label="场景演练" tone="blue" />
+        <ToolLink v-if="sceneStats.total" :to="'/read/' + scene.id" icon="book" label="场景读物" tone="green" />
+        <ToolLink v-if="canListen" :to="'/dictation?scene=' + scene.id" icon="pen" label="单词听写" tone="coral" />
+        <ToolLink :to="'/add?scene=' + scene.id" icon="plus" label="收录到这里" tone="amber" />
       </div>
+      <RouterLink v-if="sceneStats.due" class="button primary block" :to="'/review?scene=' + scene.id">只复习这个场景</RouterLink>
     </section>
 
     <p v-if="loaded && !list.length" class="empty">这个场景还没有表达。下次在{{ scene.name }}遇到不会的日语，就收录到这里。</p>
@@ -60,8 +63,9 @@ const sections = computed(() => [...masteryOrder].reverse().map(level => ({
       <h2><span class="dot" :class="'m-' + section.level"></span>{{ masteryLabels[section.level] }}<span class="count-pill">{{ section.items.length }}</span></h2>
       <div class="word-grid">
         <RouterLink v-for="entry in section.items" :key="entry.id" class="word-card" :to="'/entry/' + entry.id">
+          <WordPicture :entry="entry" />
           <span v-if="preferences.showReading && entry.reading && entry.reading !== entry.text" class="r" lang="ja">{{ entry.reading }}</span>
-          <span class="w" lang="ja">{{ entry.text }}</span>
+          <span class="w" :class="sizeClass(entry.text)" lang="ja">{{ entry.text }}</span>
           <span class="m">{{ entry.meaning || '（还没有中文意思）' }}</span>
         </RouterLink>
       </div>
