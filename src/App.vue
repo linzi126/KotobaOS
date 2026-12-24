@@ -38,7 +38,7 @@ import { isDue } from './data/srs'
 import { entries, loadError, loadSlow, now } from './store'
 import { theme } from './theme'
 
-const logo = import.meta.env.BASE_URL + 'kotobacho-icon-192.png'
+const logo = import.meta.env.BASE_URL + 'kotoba-pocket-icon-192.png'
 const route = useRoute()
 const main = ref<HTMLElement>()
 const reopen = () => window.location.reload()
