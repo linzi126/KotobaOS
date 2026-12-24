@@ -18,8 +18,8 @@
     <main id="main" ref="main" tabindex="-1" :data-section="section">
       <PwaUpdate /><UpdateNotice /><SyncPrompt />
       <p v-if="loadError" class="notice error" role="alert">{{ loadError }}</p>
-      <div v-else-if="loadSlow" class="notice error" role="alert">
-        <p>手机里的词库还没读出来，多半是被切到后台的另一个ことば帖占住了，数据没有丢。请在手机的最近任务里把ことば帖和浏览器都划掉，再打开。不要清除网站数据。</p>
+      <div v-else-if="dbBlocked" class="notice error stay" role="alert">
+        <p>词库暂时没有回应，多半是被后台的另一个ことば帖页面占着。正在让它放开，好了会自动继续，数据没有丢。过一分钟还不行，请重启手机再打开。不要清除网站数据。</p>
         <button type="button" @click="reopen">重新打开</button>
       </div>
       <RouterView :key="route.path" />
@@ -34,8 +34,9 @@ import AppIcon, { type IconName } from './components/AppIcon.vue'
 import PwaUpdate from './components/PwaUpdate.vue'
 import SyncPrompt from './components/SyncPrompt.vue'
 import UpdateNotice from './components/UpdateNotice.vue'
+import { dbBlocked } from './data/db-guard'
 import { isDue } from './data/srs'
-import { entries, loadError, loadSlow, now } from './store'
+import { entries, loadError, now } from './store'
 import { theme } from './theme'
 
 const logo = import.meta.env.BASE_URL + 'kotoba-pocket-icon-192.png'

@@ -219,7 +219,9 @@ main { max-width: 66rem; margin: 0 auto; padding: 2.25rem 2.5rem 4rem; outline: 
 .banner { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
 .notice { background: var(--accent-soft); border-radius: var(--radius-sm); padding: .7rem 1rem; margin: 0 0 1rem; }
 .notice.error { background: color-mix(in srgb, var(--bad) 10%, var(--surface)); }
+.notice.stay { position: sticky; top: .5rem; z-index: 5; background: color-mix(in srgb, var(--bad) 10%, var(--surface)); }
 .notice.success { background: color-mix(in srgb, var(--ok) 11%, var(--surface)); }
+.backup-result { margin-top: 1rem; }
 .notice a { margin-right: .5rem; }
 .empty { color: var(--muted); text-align: center; padding: 3rem 1rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1rem; }

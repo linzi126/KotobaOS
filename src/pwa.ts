@@ -95,6 +95,8 @@ export function startUpdates() {
   // 告诉新下载的 Service Worker：本页面会显示更新提示，请等待用户确认（见 public/sw-legacy.js）。
   navigator.serviceWorker.addEventListener('message', event => {
     if (event.data?.type === 'kotoba-update-aware?') event.ports[0]?.postMessage(true)
+    // 看不见时不占词库，不用把这个页面换掉（见 public/sw-release.js）。
+    if (event.data?.type === 'kotoba-resting?') event.ports[0]?.postMessage(true)
   })
   navigator.serviceWorker.startMessages()
   // 第一次打开时还没有旧版在管理页面，下面的 onNeedReload 不会触发；用户点了更新，新版接管后就刷新。
