@@ -17,5 +17,10 @@ public/lookup/ —— 收录页「词典查询」离线数据
    修改：每个词最多 4 条日语解释（每条最多 90 字）、5 条中文意思（每条最多 60 字）和 2 条短例句；
    去掉古语、俗语和成人内容的义项。
 
+3. 汉字读音（kanji.json）
+   2999 个汉字的音读和训读来自 KANJIDIC2（2026-10-31，Copyright EDRDG，CC BY-SA 4.0，
+   https://www.edrdg.org/edrdg/licence.html），经 npm 包 @johnmorrisdotca/jisho 2.14.0 取得，
+   由 scripts/build-kanji.mjs 生成。修改：只留读音。
+
 本目录数据以 CC BY-SA 4.0 发布（全文见 CC-BY-SA-4.0.txt）；日本語 WordNet 部分同时遵守 WORDNET-LICENSE.txt。
 EDRDG、Wiktionary、NICT 不为本应用背书。

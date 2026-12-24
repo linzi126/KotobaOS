@@ -87,6 +87,25 @@ test('单词听写：一个词从听懂、会写到会用，答对进一步', as
   await expect(title(page)).toHaveText(/写日语/)
 })
 
+for (const [text, reading, wrong, right] of [['ともいえる', '', 'とも思える', 'とも言える'], ['公園', 'こうえん', '公いん', '公えん']] as const) test(`单词听写：${right} 和 ${text} 是同一个词，算写对`, async ({ page }) => {
+  await voice(page)
+  await add(page, text, reading, '意思')
+  await page.goto('/#/dictation')
+  await page.getByRole('button', { name: '开始听写 1 个' }).click()
+  await page.getByRole('button', { name: '看答案' }).click()
+  await page.getByRole('button', { name: '想对了' }).click()
+  await page.getByRole('button', { name: '再来一轮' }).click()
+  const field = page.locator('.dictation-input')
+  await field.fill(wrong)
+  await field.press('Enter')
+  await expect(page.getByText('你写的是：' + wrong)).toBeVisible()
+  await page.getByRole('button', { name: '下一个' }).click()
+  await field.fill(right)
+  await field.press('Enter')
+  await expect(page.getByText('写对了', { exact: true })).toBeVisible()
+  await expect(page.locator('.answer .target')).toContainText(text)
+})
+
 test('单词听写：指出错在哪里，答错的再出一次并排进复习，可以只练答错的', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   const spoken = await voice(page)

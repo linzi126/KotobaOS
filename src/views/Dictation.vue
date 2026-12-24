@@ -6,7 +6,7 @@ import { useRoute } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import PracticeTabs from '../components/PracticeTabs.vue'
 import SpeakButton from '../components/SpeakButton.vue'
-import { blankIn, canDictate, dictationClue, dictationCorrect, dictationDiff, dictationKind, dictationSpeech, dictationStep, dictationTip, fillCorrect, isLearned, loadDictation, pickDictation, recordDictation, withoutAnswer, type DictationKind, type DictationStep } from '../data/dictation'
+import { blankIn, canDictate, dictationClue, dictationCorrect, dictationDiff, dictationKind, dictationSame, dictationSpeech, dictationStep, dictationTip, fillCorrect, isLearned, loadDictation, pickDictation, recordDictation, withoutAnswer, type DictationKind, type DictationStep } from '../data/dictation'
 import { reviewSoon } from '../data/review'
 import type { Entry } from '../data/schema'
 import { preferences, savePreferences } from '../data/settings'
@@ -44,7 +44,10 @@ const hints = ref(0)
 const field = ref<HTMLInputElement>()
 const nextButton = ref<HTMLButtonElement>()
 
-const correct = computed(() => Boolean(current.value) && (kind.value === 'fill' ? fillCorrect : dictationCorrect)(answer.value, current.value!))
+/** 汉字和假名的写法跟词条不同，查过是同一个词。 */
+const otherSpelling = ref(false)
+const checking = ref(false)
+const correct = computed(() => otherSpelling.value || Boolean(current.value) && (kind.value === 'fill' ? fillCorrect : dictationCorrect)(answer.value, current.value!))
 /** 填空答错、句子里又是变形时，逐个假名对照原形会误导。 */
 const inflected = computed(() => Boolean(blank.value) && blank.value!.form !== current.value?.text)
 const diff = computed(() => revealed.value && !correct.value && !inflected.value && current.value ? dictationDiff(answer.value, current.value) : undefined)
@@ -102,15 +105,24 @@ function start(list = pickDictation(candidates.value, roundSize, loadDictation()
 }
 function ask() {
   answer.value = ''
+  otherSpelling.value = false
   revealed.value = false
   hints.value = 0
   void nextTick(() => (field.value ?? nextButton.value)?.focus())
   if (byEar.value) void play()
   else { playRun++; sounding.value = false; soundError.value = ''; stopSpeaking() }
 }
-function check(event?: Event) {
+async function check(event?: Event) {
   // 日语输入法按回车是确认候选字，不是交卷。
-  if ((event as KeyboardEvent | undefined)?.isComposing || revealed.value || !current.value) return
+  if ((event as KeyboardEvent | undefined)?.isComposing || revealed.value || checking.value || !current.value) return
+  const question = queue.value[0]!
+  if (kind.value !== 'meaning' && answer.value.trim() && !correct.value) {
+    checking.value = true
+    const same = await dictationSame(answer.value, question.entry, question.kind).catch(() => false)
+    checking.value = false
+    if (queue.value[0] !== question) return
+    otherSpelling.value = same
+  }
   revealed.value = true
   // 写错，或题目里还没听过时放一遍，把声音和写法对上。
   if (!byEar.value || (answer.value.trim() && !correct.value)) void play()
@@ -200,9 +212,9 @@ const turnOnSpeech = () => savePreferences({ speech: 'auto' })
         <label class="field">
           <span class="label">写日语，汉字或假名都可以</span>
           <input ref="field" v-model="answer" class="dictation-input" lang="ja" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-            enterkeyhint="done" @keydown.enter.prevent="check($event)">
+            enterkeyhint="done" :readonly="checking" @keydown.enter.prevent="check($event)">
         </label>
-        <div class="actions"><button type="submit" class="wide" :class="{ primary: answer.trim() }">{{ answer.trim() ? '核对' : '写在纸上了，看答案' }}</button></div>
+        <div class="actions"><button type="submit" class="wide" :disabled="checking" :class="{ primary: answer.trim() }">{{ answer.trim() ? '核对' : '写在纸上了，看答案' }}</button></div>
       </template>
 
       <div v-else class="answer">
