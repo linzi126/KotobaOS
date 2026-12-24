@@ -31,9 +31,9 @@ export default defineConfig({
         // 改名或换图标时不要改 start_url，也不要加 id：手机靠它认出是同一个已安装的应用。
         start_url: './',
         icons: [
-          { src: './kotobacho-icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: './kotobacho-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: './kotobacho-icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: './kotoba-pocket-icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: './kotoba-pocket-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: './kotoba-pocket-icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

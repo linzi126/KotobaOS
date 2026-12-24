@@ -40,7 +40,7 @@ test('ことば帖的安装名称和图标可离线读取', async ({ page, conte
   })
 })
 
-test('PWA 更新等待确认，刷新后离线保留词库', async ({ browser }) => {
+for (const reopened of [true, false]) test('PWA 更新等待确认，刷新后离线保留词库' + (reopened ? '' : '（第一次打开后马上更新）'), async ({ browser }) => {
   test.setTimeout(90_000)
   const root = resolve('dist')
   const prefix = '/KotobaOS/'
@@ -77,9 +77,9 @@ test('PWA 更新等待确认，刷新后离线保留词库', async ({ browser })
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.getByText('已收录「更新前に保存した表現」')).toBeVisible()
     await page.evaluate(() => navigator.serviceWorker.ready)
-    await page.reload()
+    if (reopened) await page.reload()
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
-    await context.setOffline(true)
+    if (reopened) await context.setOffline(true)
     await page.getByRole('link', { name: /词库/ }).click()
     await expect(page.locator('.entry-list')).toContainText('更新前に保存した表現')
     await context.setOffline(false)
