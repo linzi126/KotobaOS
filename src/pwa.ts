@@ -93,6 +93,10 @@ export function startUpdates() {
     if (event.data?.type === 'kotoba-update-aware?') event.ports[0]?.postMessage(true)
   })
   navigator.serviceWorker.startMessages()
+  // 第一次打开时还没有旧版在管理页面，下面的 onNeedReload 不会触发；用户点了更新，新版接管后就刷新。
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updateApplying.value) window.location.reload()
+  })
   update = registerSW({
     onNeedRefresh() {
       markAvailable()

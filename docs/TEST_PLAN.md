@@ -47,6 +47,12 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 
 尚未验收：真机朗读（Google 在 GitHub Pages 上、安卓和 iOS 系统语音）、真机安装和离线、mojidict.com 链接。
 
+## 换图标：口袋里的单词本
+
+- 用换图标前的生产构建收录、复习并安装 Service Worker，再在同一网址换成新构建并更新：词库、学习进度和本机设置完全一致，manifest 换成新图标，名称、`start_url` 和数据库名未改，仍不加 `id`。
+- 图标由 `design/icon.svg` 生成（`node scripts/build-icons.cjs`）。每次换图案都要换文件名，手机才会认出图标变了。
+- 桌面图标何时刷新由手机系统决定，待真机验证。
+
 ## 改名为ことば帖
 
 - 用改名前的生产构建收录词条并安装 Service Worker，再在同一网址换成新构建并更新：词条、场景关联和本机设置都在，网页名称变为「ことば帖」。manifest 的 `start_url` 和数据库名未改。
