@@ -194,14 +194,35 @@ test('备份下载后在另一台设备预览并恢复，可以撤销', async ({
   expect(content.entries[0].text).toBe('振り込み')
   await expect(page.getByText('备份文件已生成')).toBeVisible()
 
+  // 内容和本机一样时直接说明，不出现点了没变化的「确认恢复」。
+  await page.locator('input[type="file"]').setInputFiles(file)
+  await expect(page.getByText(/^不用恢复：备份里的 1 条词汇、\d+ 个场景，和本机的完全一样。$/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认恢复' })).toHaveCount(0)
+
   const other = await browser.newContext()
   try {
     const second = await other.newPage()
     await second.goto('/#/settings')
     await second.locator('input[type="file"]').setInputFiles(file)
-    await expect(second.getByText('表达：新增 1，')).toBeVisible()
+    await expect(second.getByText('词汇：新增 1 条', { exact: true })).toBeVisible()
+    // 别的页面占着词库时：说明在等什么，空出来后自动完成。
+    const holder = await other.newPage()
+    await holder.goto('/#/settings')
+    await holder.evaluate(() => new Promise<void>(resolve => {
+      const request = indexedDB.open('kotoba-os')
+      request.onsuccess = () => {
+        const store = request.result.transaction([...request.result.objectStoreNames], 'readonly').objectStore('settings')
+        Object.assign(window, { hold: true })
+        const spin = () => { if ((window as unknown as { hold: boolean }).hold) store.get('x').onsuccess = spin }
+        spin()
+        resolve()
+      }
+    }))
     await second.getByRole('button', { name: '确认恢复' }).click()
-    await expect(second.getByText(/恢复完成：新增 \d+ 条/)).toBeVisible()
+    await expect(second.getByRole('button', { name: '正在恢复…' })).toBeDisabled()
+    await expect(second.getByRole('alert')).toContainText('词库暂时没有回应', { timeout: 9000 })
+    await holder.evaluate(() => { Object.assign(window, { hold: false }) })
+    await expect(second.getByText('恢复完成。词汇：新增 1 条。')).toBeVisible()
     await second.goto('/#/library')
     await expect(second.getByText('振り込み')).toBeVisible()
     await second.goto('/#/settings')

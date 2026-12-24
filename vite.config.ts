@@ -38,7 +38,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: 'index.html',
-        importScripts: ['sw-legacy.js'],
+        importScripts: ['sw-legacy.js', 'sw-release.js'],
         clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,png,webmanifest}', 'dictionary/common-*.json', 'jlpt/jlpt-*.json', 'jlpt-deck/n*.json', 'lookup/index.json'],
         globIgnores: ['morphology/**'],

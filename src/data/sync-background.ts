@@ -1,3 +1,4 @@
+import { db } from './db'
 import { SyncError, syncNow, type SyncConfig, type SyncResult } from './sync'
 import type { SyncReply } from '../workers/sync'
 
@@ -23,6 +24,7 @@ function inWorker(config: SyncConfig, cancel: AbortSignal) {
     const active = worker ??= new Worker(new URL('../workers/sync.ts', import.meta.url), { type: 'module' })
     const finish = () => {
       clearTimeout(timer)
+      clearInterval(probe)
       active.removeEventListener('message', message)
       active.removeEventListener('error', crashed)
       cancel.removeEventListener('abort', abort)
@@ -38,6 +40,8 @@ function inWorker(config: SyncConfig, cancel: AbortSignal) {
       else reject(data.status === undefined ? new Error(data.error || '同步失败，请稍后再试。') : new SyncError(data.error, data.status))
     }
     const timer = setTimeout(() => stop(new Error('同步没有完成，稍后会自动重试。')), giveUp)
+    // 线程排队等词库时，页面里读一下也会排队，等太久就会请占着的页面放手（见 db-guard.ts）。
+    const probe = setInterval(() => { void db.transaction('r', [db.scenes, db.entries, db.reviewLog, db.stories, db.settings], () => db.settings.get('sync-state')).catch(() => undefined) }, 3000)
     pause = () => stop(new SyncPaused('切到了别的应用，同步先停下了，请再点一次。'))
     active.addEventListener('message', message)
     active.addEventListener('error', crashed)

@@ -3,6 +3,8 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { clearChunkReloadFlag, reloadForMissingChunk, rememberVersion } from './pwa'
 import App from './App.vue'
 import Home from './views/Home.vue'
+import { db } from './data/db'
+import { guardDatabase, whenVisible } from './data/db-guard'
 import { dropEmojiIcons, ensureDefaultScenes } from './data/scenes'
 import { clearStoredApiKey, loadPreferences } from './data/settings'
 import { startStore } from './store'
@@ -42,6 +44,8 @@ window.addEventListener('vite:preloadError', event => {
   if (reloadForMissingChunk()) event.preventDefault()
 })
 
+guardDatabase(db)
+
 async function prepare() {
   try {
     clearStoredApiKey()
@@ -61,7 +65,8 @@ async function prepare() {
 async function boot() {
   const prepared = prepare()
   // 数据库可能被其他页面占着，迟迟没有回应。最多等一会儿，界面一定要出来，不能白屏。
-  await Promise.race([prepared, new Promise(resolve => setTimeout(resolve, 2000))])
+  // 自动更新会在后台重新加载：看不见时不读词库，回来再打开，不会先闪一下空词库。
+  await Promise.race([prepared, whenVisible().then(() => new Promise(resolve => setTimeout(resolve, 2000)))])
   startStore()
   createApp(App).use(router).mount('#app')
   rememberVersion()
