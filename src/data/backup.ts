@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { db, type KotobaDB } from './db'
-import { convertLegacy, type LegacyTables } from './legacy'
+import { convertLegacy, type LegacyTables, plainIcon } from './legacy'
 import { entrySchema, reviewSchema, sceneSchema, storySchema, type Entry, type ReviewLog, type Scene, type Story } from './schema'
 
 export const backupVersion = 2
@@ -44,6 +44,7 @@ export function parseBackup(value: unknown): Backup & { legacy: boolean } {
     if (!parsed.success) throw new Error('备份文件无法通过校验：' + (parsed.error.issues[0]?.path.join('.') || '格式错误'))
     backup = parsed.data
   }
+  backup.scenes = backup.scenes.map(scene => ({ ...scene, icon: plainIcon(scene.icon) }))
   unique(backup.scenes, '场景')
   unique(backup.entries, '表达')
   unique(backup.reviewLog, '复习记录')

@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { canonical, exportBackup, parseBackup, type Backup } from './backup'
 import { db, type KotobaDB } from './db'
-import { defaultScenes, sceneIdFor } from './legacy'
+import { defaultScenes, sceneIdFor, plainIcon } from './legacy'
 import { projectSyncUrl } from './project-sync'
 import type { Entry, ReviewLog, Scene, Story } from './schema'
 
@@ -314,11 +314,13 @@ function mergeDeleted(target: Tombstones, source: Tombstones) {
 function parseRemote(text: string) {
   try {
     const parsed = fileSchema.parse(JSON.parse(text))
-    const backup = parsed.backup as { entries?: { id: string }[]; reviewLog?: { entryId: string }[] }
+    const backup = parsed.backup as { scenes?: { icon?: string }[]; entries?: { id: string }[]; reviewLog?: { entryId: string }[] }
     // 旧版可能上传过找不到词的复习记录：略过它们，不让整个文件读不出来。
     const known = new Set(backup.entries?.map(entry => entry.id))
     const reviewLog = Array.isArray(backup.reviewLog) ? backup.reviewLog.filter(log => known.has(log.entryId)) : backup.reviewLog
-    return { deleted: parsed.deleted, repaired: reviewLog?.length !== backup.reviewLog?.length, backup: parseBackup({ ...backup, reviewLog, stories: parsed.stories ?? [] }) }
+    // 旧版场景里的表情图标读取时会换成字，写回去才真的去掉。
+    const repaired = reviewLog?.length !== backup.reviewLog?.length || Boolean(backup.scenes?.some(scene => scene.icon && plainIcon(scene.icon) !== scene.icon))
+    return { deleted: parsed.deleted, repaired, backup: parseBackup({ ...backup, reviewLog, stories: parsed.stories ?? [] }) }
   } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。') }
 }
 

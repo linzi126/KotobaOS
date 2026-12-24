@@ -1,11 +1,17 @@
-// 单词听写：听发音写出单词。结果不改变复习间隔，写错的由页面提前到今天复习。
+// 单词听写：每个词分三步，听懂 → 会写 → 会用，答对进一步，答错退一步。
+// 结果不改变复习间隔，答错的由页面提前到今天复习。
+import { formIn } from './reader'
 import { toHiragana } from './reading'
 import type { Entry } from './schema'
 import { normalized } from './search-keys'
-import { isDue, isNew } from './srs'
+import { isDue, isNew, mastery } from './srs'
 
-/** 每条最近一次听写的时间和对错，只记在本机，用来决定下次先听哪些。 */
-export type DictationHistory = Record<string, { at: string; ok: boolean }>
+/** 题型：听读音想意思、看中文写日语、听读音写日语、例句填空。 */
+export type DictationKind = 'meaning' | 'recall' | 'listen' | 'fill'
+export type DictationStep = 0 | 1 | 2
+/** 每条最近一次听写的时间、对错、题型，和下次该到第几步。只记在本机。旧记录没有后两项。 */
+export type DictationRecord = { at: string; ok: boolean; kind?: DictationKind; step?: DictationStep }
+export type DictationHistory = Record<string, DictationRecord>
 const historyKey = 'kotoba-dictation'
 
 export function loadDictation(): DictationHistory {
@@ -14,8 +20,9 @@ export function loadDictation(): DictationHistory {
     return value && typeof value === 'object' && !Array.isArray(value) ? value as DictationHistory : {}
   } catch { return {} }
 }
-export function recordDictation(id: string, ok: boolean, now = new Date()) {
-  try { localStorage.setItem(historyKey, JSON.stringify({ ...loadDictation(), [id]: { at: now.toISOString(), ok } })) } catch { /* 存不下时只影响出题顺序 */ }
+export function recordDictation(id: string, ok: boolean, kind: DictationKind, step: DictationStep, now = new Date()) {
+  const next = Math.min(2, Math.max(0, step + (ok ? 1 : -1))) as DictationStep
+  try { localStorage.setItem(historyKey, JSON.stringify({ ...loadDictation(), [id]: { at: now.toISOString(), ok, kind, step: next } satisfies DictationRecord })) } catch { /* 存不下时只影响出题 */ }
 }
 
 /** 句子太长，不适合逐字听写。 */
@@ -37,6 +44,57 @@ export function pickDictation(entries: Entry[], size: number, history: Dictation
     .slice(0, size).map(item => item.entry)
 }
 
+/** 这个词现在该到第几步。没听写过的看复习进度：已经熟悉的直接从「会写」开始。 */
+export function dictationStep(entry: Pick<Entry, 'card'>, record?: DictationRecord): DictationStep {
+  if (record) return record.step ?? (record.ok ? 1 : 0)
+  return ['familiar', 'mastered'].includes(mastery(entry.card)) ? 1 : 0
+}
+
+/** 出哪种题：第 2 步看中文和听读音轮流，第 3 步填空和写日语轮流。turn 是这一轮的第几个，让同一轮的题型错开。 */
+export function dictationKind(entry: Entry, step: DictationStep, record?: DictationRecord, turn = 0): DictationKind {
+  const hasMeaning = Boolean(entry.meaning.trim())
+  if (step === 0 && hasMeaning) return 'meaning'
+  if (step === 2 && record?.kind !== 'fill' && blankIn(entry)) return 'fill'
+  if (!hasMeaning) return 'listen'
+  if (record?.kind === 'recall') return 'listen'
+  if (record?.kind === 'listen') return 'recall'
+  return turn % 2 ? 'listen' : 'recall'
+}
+
+const han = /\p{Script=Han}/u
+/** 例句里的词其实是另一个词的一部分：日曜日 里的 日、もうす 里的 もう。 */
+function partOfOther(form: string, before: string, after: string) {
+  if (/^\p{Script=Han}$/u.test(form)) return han.test(before) || han.test(after)
+  if (/^[\p{Script=Katakana}ー]+$/u.test(form)) return /[\p{Script=Katakana}ー]/u.test(before + after)
+  return /^\p{Script=Hiragana}{1,2}$/u.test(form) && /\p{Script=Hiragana}/u.test(after)
+}
+
+/** 把词条自己的例句挖空。找不到这个词、分不清是不是这个词，或挖空后还看得到答案时，不出填空题。 */
+export function blankIn(entry: Pick<Entry, 'text' | 'reading' | 'meaning' | 'example' | 'exampleMeaning'>) {
+  const sentence = entry.example.trim()
+  if (!sentence || !(entry.exampleMeaning.trim() || entry.meaning.trim()) || normalized(sentence) === normalized(entry.text)) return undefined
+  let form = formIn(sentence, entry.text)
+  if (!form || (form !== entry.text && !han.test(form))) return undefined
+  // 食べる 在「食べました」里挖「食べ」，不只挖「食」。
+  if (entry.text.startsWith(form)) for (const char of entry.text.slice(form.length)) {
+    if (sentence.split(form + char).length !== sentence.split(form).length) break
+    form += char
+  }
+  const parts = sentence.split(form)
+  const unclear = parts.slice(1).some((after, index) => partOfOther(form, [...parts[index]!].at(-1) ?? '', [...after][0] ?? ''))
+  if (unclear || (entry.reading.length > 1 && parts.join(' ').includes(entry.reading))) return undefined
+  return { parts, form }
+}
+
+/** 中文里带着日语原文时先遮住，免得题目里就有答案。 */
+export const withoutAnswer = (text: string, entry: Pick<Entry, 'text'>) => entry.text ? text.split(entry.text).join('＿＿') : text
+
+/** 近义词很多，先告诉有几个假名、怎么开头。 */
+export function dictationClue(entry: Pick<Entry, 'text' | 'reading'>) {
+  const letters = [...(entry.reading || entry.text)]
+  return `${letters.length} 个${/^[ぁ-ゖァ-ヺー]+$/u.test(letters.join('')) ? '假名' : '字'}，「${letters[0]}」开头`
+}
+
 /** 单词读假名：汉字可能有几种读法，按词条里的读音念才不会冤枉人。短语读原文，助词才念得对。 */
 export const dictationSpeech = (entry: Pick<Entry, 'kind' | 'text' | 'reading'>) => entry.kind === 'word' && entry.reading.trim() ? entry.reading : entry.text
 
@@ -46,6 +104,16 @@ const key = (text: string) => toHiragana(normalized(text))
 export function dictationCorrect(answer: string, entry: Pick<Entry, 'text' | 'reading'>) {
   const value = key(answer)
   return Boolean(value) && (value === key(entry.text) || value === key(entry.reading))
+}
+
+/** 填空：填原形，或例句里变形后的写法（汉字、假名都行）。 */
+export function fillCorrect(answer: string, entry: Entry) {
+  if (dictationCorrect(answer, entry)) return true
+  const form = blankIn(entry)?.form
+  if (!form || form === entry.text) return false
+  const ending = entry.text.startsWith(form) ? entry.text.slice(form.length) : ''
+  const reading = ending && entry.reading.endsWith(ending) ? entry.reading.slice(0, -ending.length) : ''
+  return dictationCorrect(answer, { text: form, reading })
 }
 
 const unvoiced = (text: string) => text.normalize('NFD').replace(/[\u3099\u309a]/gu, '')

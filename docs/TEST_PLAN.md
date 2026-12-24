@@ -28,7 +28,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/stories.test.ts` | 场景文章：提示词素材、回复核对、改写与分篇、撤销、备份、同步（含旧版设备）、v7 升级 v8 |
 | `tests/reader.test.ts`、`tests/e2e/reader.spec.ts` | 场景读物：用随应用发布的词典取例句、过滤杂质、读音不同不混用、变形高亮；新收录自动加入、隐藏中文、断网可读、手机宽度 |
 | `tests/e2e/core.spec.ts` | 场景地图（有收录 / 全部切换）、收录、草稿、复习、演练、自动整理、AI 聊天补全（含一键粘贴替换回复）、场景管理、备份恢复、朗读（替身）、手机宽度、设置、JLPT 词库、离线词典与词语关联、首页「今天」入口 |
-| `tests/dictation.test.ts`、`tests/e2e/dictation.spec.ts` | 单词听写：判断对错、错音说明、出题顺序；完整一轮、写错重听并进复习、朗读关闭或失败（语音为替身） |
+| `tests/dictation.test.ts`、`tests/e2e/dictation.spec.ts` | 单词听写：判断对错、错音说明、出题顺序、三步进退和题型、例句挖空；从听懂到填空、答错重出并进复习、朗读关闭或失败（语音为替身） |
 | `tests/search.test.ts`、`tests/e2e/search.spec.ts` | 搜索：罗马音各种打法、变形、排序、速度；首页搜索、输入法边打边搜、最近记录、返回保留结果 |
 | `tests/listen.test.ts`、`tests/e2e/listen.spec.ts` | 隐藏中文；连续朗读的顺序、停顿、暂停、翻卡、接着听、重听没记住的、朗读失败重试 |
 | `tests/e2e/startup.spec.ts` | 启动不白屏：数据库没有响应或被另一个页面占用、主程序下载失败或很慢 |
