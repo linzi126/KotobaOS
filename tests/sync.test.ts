@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { exportBackup, restoreBackup } from '../src/data/backup'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, deleteEntry, patchEntry, type EntryInput, mergeClones } from '../src/data/entries'
 import { gradeEntry, undoReview } from '../src/data/review'
@@ -294,6 +295,56 @@ describe('大词库和重复词条', () => {
     const puts = github.store.puts
     for (const device of [phone, laptop, phone]) await syncNow(config, undefined, device, github.fetcher)
     expect(github.store.puts).toBe(puts)
+  })
+
+  it('在本机删除后同步：服务器上也没有了，另一台设备也删掉，不会又回来', async () => {
+    const github = fakeGitHub()
+    const names = () => (JSON.parse(github.store.text).backup.entries as { text: string }[]).map(row => row.text)
+    const entry = await addEntry({ ...base, text: '予約' }, phone)
+    await addEntry({ ...base, text: '電車' }, phone)
+    await gradeEntry(entry.id, 3, 'recognize', phone)
+    for (const device of [phone, laptop]) await syncNow(config, undefined, device, github.fetcher)
+    await wait()
+    await deleteEntry(entry.id, phone)
+    for (const device of [phone, laptop, phone]) await syncNow(config, undefined, device, github.fetcher)
+    expect(names()).toEqual(['電車'])
+    expect(JSON.parse(github.store.text).backup.reviewLog).toEqual([])
+    for (const device of [phone, laptop]) expect((await device.entries.toArray()).map(row => row.text)).toEqual(['電車'])
+  })
+
+  it('同步中断后删除也不会又回来：拉下来但没传成功、传上去但没收到回应', async () => {
+    const github = fakeGitHub()
+    const failPut = (after: boolean) => (async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') return github.fetcher(url, init)
+      if (after) await github.fetcher(url, init)
+      throw new TypeError('Failed to fetch')
+    }) as typeof fetch
+    const pulled = await addEntry({ ...base, text: '予約' }, phone)
+    await syncNow(config, undefined, phone, github.fetcher)
+    const pushed = await addEntry({ ...base, text: '電車' }, laptop)
+    await expect(syncNow(config, undefined, laptop, failPut(false))).rejects.toThrow('连不上')
+    expect(await laptop.entries.count()).toBe(2)
+    await expect(syncNow(config, undefined, laptop, failPut(true))).rejects.toThrow('连不上')
+    await wait()
+    await deleteEntry(pulled.id, laptop)
+    await deleteEntry(pushed.id, laptop)
+    for (const device of [laptop, phone, laptop]) await syncNow(config, undefined, device, github.fetcher)
+    expect(JSON.parse(github.store.text).backup.entries).toEqual([])
+    for (const device of [phone, laptop]) expect(await device.entries.count()).toBe(0)
+  })
+
+  it('删掉的词从备份找回来后，同步不会又把它删掉', async () => {
+    const github = fakeGitHub()
+    const entry = await addEntry({ ...base, text: '予約' }, phone)
+    const backup = await exportBackup(phone)
+    for (const device of [phone, laptop]) await syncNow(config, undefined, device, github.fetcher)
+    await wait()
+    await deleteEntry(entry.id, phone)
+    for (const device of [phone, laptop]) await syncNow(config, undefined, device, github.fetcher)
+    await wait()
+    await restoreBackup(backup, phone)
+    for (const device of [phone, laptop, phone]) await syncNow(config, undefined, device, github.fetcher)
+    for (const device of [phone, laptop]) expect(await device.entries.count()).toBe(1)
   })
 
   it('撤销评分后两台设备一致，不来回上传；修改时间相同、内容不同的也会统一', async () => {
