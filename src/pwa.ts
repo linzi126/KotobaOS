@@ -31,8 +31,12 @@ export function dismissUpdateNotes() {
   justUpdated.value = undefined
 }
 
+/** 正在处理内容（例如自动整理）时设为 true，暂不自动刷新。 */
+export const holdReload = ref(false)
+
 // 页面上没有正在填写的内容时，才允许自动刷新。
 export function noUnsavedInput() {
+  if (holdReload.value) return false
   const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
     'textarea:not([readonly]):not([disabled]), input:not([type]):not([readonly]):not([disabled]), input[type="text"]:not([readonly]):not([disabled]), input[type="search"]:not([readonly]):not([disabled])',
   )

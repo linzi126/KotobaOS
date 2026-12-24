@@ -6,7 +6,7 @@ import Home from './views/Home.vue'
 import { ensureDefaultScenes } from './data/scenes'
 import { clearStoredApiKey, loadPreferences } from './data/settings'
 import { startStore } from './store'
-import { startAutoSync } from './sync-runner'
+import { startAutoSync, syncConfig } from './sync-runner'
 import './style.css'
 
 const router = createRouter({
@@ -47,10 +47,14 @@ async function prepare() {
     clearStoredApiKey()
     // 旧版日语解释的缓存（ja-XX.json）已换成 word-XXX.json。
     void globalThis.caches?.delete('kotoba-lookup-ja-20261213').catch(() => undefined)
+    // 已去掉的单词插图。
+    void globalThis.caches?.delete('kotoba-pictures-20261224').catch(() => undefined)
     await loadPreferences()
     await ensureDefaultScenes()
-    const { dropEnglish } = await import('./data/entries')
+    const { dropEnglish, mergeClones } = await import('./data/entries')
     await dropEnglish()
+    // 连着 GitHub 时，等同步拉到最新再合并（见 sync-runner.ts）。
+    if (!syncConfig.value) await mergeClones()
   } catch { /* 读取失败时界面会显示错误说明 */ }
 }
 async function boot() {

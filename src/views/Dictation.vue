@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WordPicture from '../components/WordPicture.vue'
 import MarkedText from '../components/MarkedText.vue'
 import { sizeClass } from '../text-size'
 import { computed, nextTick, onUnmounted, ref } from 'vue'
@@ -174,7 +173,6 @@ const turnOnSpeech = () => savePreferences({ speech: 'auto' })
 
       <div v-else class="answer">
         <p v-if="answer.trim()" role="status" :class="correct ? 'ok' : 'miss'">{{ correct ? '写对了' : '你写的是：' + answer }}</p>
-        <WordPicture :key="current.id" :entry="current" />
         <p v-if="diff" class="reading dictation-diff" lang="ja"><span v-for="(part, index) in diff" :key="index" :class="{ off: !part.ok }">{{ part.char }}</span></p>
         <p v-else-if="current.reading && current.reading !== current.text" class="reading" lang="ja">{{ current.reading }}</p>
         <p class="target" :class="sizeClass(current.text)" lang="ja">{{ current.text }} <SpeakButton :text="dictationSpeech(current)" /></p>

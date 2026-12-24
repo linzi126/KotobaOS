@@ -12,7 +12,7 @@ import { emptyStats, groupScenes } from '../data/scenes'
 import { searchEntries } from '../data/search'
 import { backupOverdue, preferences } from '../data/settings'
 import { useSearchQuery } from '../search-query'
-import { syncConfig } from '../sync-runner'
+import { syncConfig, syncStatus } from '../sync-runner'
 import { entries, loaded, now, scenes, stats } from '../store'
 
 const query = useSearchQuery()
@@ -84,6 +84,9 @@ function hideMigration() {
 
   <p v-if="loaded && entries.length && !syncConfig && backupOverdue()" class="hint">
     已经两周没有备份了，<RouterLink to="/settings">去备份或连接 GitHub</RouterLink>
+  </p>
+  <p v-else-if="syncConfig && syncStatus.at && now.getTime() - Date.parse(syncStatus.at) > 3 * 86_400_000" class="hint">
+    超过三天没有同步成功了，<RouterLink to="/settings">去看看原因</RouterLink>
   </p>
 
   <section aria-labelledby="map-title">

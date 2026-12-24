@@ -7,7 +7,7 @@ import { defaultScenes, sceneIdFor } from './legacy'
 import { projectSyncUrl } from './project-sync'
 import type { Entry, ReviewLog, Scene, Story } from './schema'
 
-export type SyncConfig = { repo: string; branch: string; path: string; token: string; silent?: boolean; auth?: 'project' }
+export type SyncConfig = { repo: string; branch: string; path: string; token: string; auth?: 'project' }
 type Table = 'scenes' | 'entries' | 'reviewLog' | 'stories'
 type Row = Scene | Entry | ReviewLog | Story
 /** 删除记录：id → 删除时间。另一台设备据此删除同一条记录。 */
@@ -30,7 +30,6 @@ const configSchema = z.object({
   branch: z.string().trim().default(''),
   path: z.string().trim().min(1).regex(/^[^/].*\.json$/u, '文件路径应以 .json 结尾，不以 / 开头').default(syncPath),
   token: z.string().trim().min(10, '请填写访问令牌'),
-  silent: z.boolean().optional(),
   auth: z.literal('project').optional(),
 })
 const tombstoneSchema = z.record(z.string(), z.string())
@@ -125,7 +124,7 @@ function encodeBase64(text: string) {
 }
 
 // 等待上限：GitHub 不回应时要结束等待，否则后面的同步全都排不上。传全文的给慢网络多留时间。
-export const syncTimeouts = { check: 20_000, transfer: 60_000 }
+export const syncTimeouts = { check: 20_000, transfer: 120_000 }
 /** 发请求并读完内容，超时就中断。连不上和超时都说明原因。 */
 async function request<T>(fetcher: Fetch, url: string, init: RequestInit, limit: number, read: (response: Response) => Promise<T>): Promise<T> {
   const controller = new AbortController()
@@ -171,6 +170,18 @@ async function readRemote(config: SyncConfig, fetcher: Fetch, knownSha?: string)
   return { sha: body.sha, text }
 }
 
+/** cancel 触发时，正在等的和之后的请求都停下。 */
+function cancellable(fetcher: Fetch, cancel: AbortSignal): Fetch {
+  return (input, init) => {
+    const controller = new AbortController()
+    for (const signal of [cancel, init?.signal]) {
+      if (signal?.aborted) controller.abort()
+      else signal?.addEventListener('abort', () => controller.abort(), { once: true })
+    }
+    return fetcher(input, { ...init, signal: controller.signal })
+  }
+}
+
 class Conflict extends Error {}
 
 async function writeRemote(config: SyncConfig, text: string, sha: string | undefined, message: string, fetcher: Fetch) {
@@ -214,12 +225,11 @@ export async function bindOldSyncState(config: SyncConfig, database = db) {
  * 把 GitHub 上的数据合并进本机：本机没有的加入；同一条取更新时间较新的；
  * 别的设备删掉的（且本机之后没再改过）删除。记下撤销信息，可以用「撤销上次同步」还原。
  */
-async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string, { first = false, dry = false } = {}) {
+async function applyRemote(backup: Backup, deleted: Tombstones, database: KotobaDB, now: string, { first = false } = {}) {
   // 新设备自带的默认场景时间总是比 GitHub 上的新。第一次同步时，没动过的默认场景让位给已有的数据。
   const seeded = new Set(defaultScenes.map(scene => sceneIdFor(scene.tag)))
   const localStamp = (name: Table, row: Row) => first && name === 'scenes' && seeded.has(row.id) && stamp(row) === row.createdAt ? '' : stamp(row)
-  // 只检查时不申请写入，免得挡住其他页面。
-  return database.transaction(dry ? 'r' : 'rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
+  return database.transaction('rw', [database.scenes, database.entries, database.reviewLog, database.stories, database.settings], async () => {
     const undo: SyncUndo = { at: now, added: empty(() => []), replaced: empty(() => []), removed: empty(() => []) }
     const result = { added: 0, updated: 0, removed: 0 }
     for (const name of tables) {
@@ -231,16 +241,23 @@ async function applyRemote(backup: Backup, deleted: Tombstones, database: Kotoba
       rows.forEach((row, index) => {
         const existing = current[index]
         if (!existing) { writes.push(row); undo.added[name].push(row.id); result.added++ }
-        else if (canonical(existing) !== canonical(row) && stamp(row) > localStamp(name, existing)) { writes.push(row); undo.replaced[name].push(existing); result.updated++ }
+        else if (stamp(row) >= localStamp(name, existing)) {
+          const [ours, theirs] = [canonical(existing), canonical(row)]
+          // 时间相同内容却不同时，每台设备都按同一个规则选同一份，不会来回覆盖。
+          if (ours === theirs || (stamp(row) === localStamp(name, existing) && theirs < ours)) return
+          writes.push(row); undo.replaced[name].push(existing); result.updated++
+        }
       })
-      if (!dry) await table.bulkPut(writes)
+      await table.bulkPut(writes)
       const ids = Object.keys(deleted[name])
       const doomed = (await table.bulkGet(ids)).filter((row): row is Row => Boolean(row) && localStamp(name, row!) <= deleted[name][row!.id]!)
-      if (!dry) await table.bulkDelete(doomed.map(row => row.id))
+      await table.bulkDelete(doomed.map(row => row.id))
       undo.removed[name] = doomed
       result.removed += doomed.length
     }
-    if (!dry && (result.added || result.updated || result.removed)) await database.settings.put({ id: 'sync-undo', value: undo })
+    // 别的设备删了词，这里还没同步的复习记录跟着删，否则文件里会有找不到词的记录。
+    undo.removed.reviewLog.push(...await dropOrphans(database))
+    if (result.added || result.updated || result.removed) await database.settings.put({ id: 'sync-undo', value: undo })
     return result
   })
 }
@@ -267,6 +284,16 @@ export async function undoLastSync(database: KotobaDB = db, now = new Date()) {
   })
 }
 
+/** 删除找不到对应词条的复习记录。 */
+function dropOrphans(database: KotobaDB) {
+  return database.transaction('rw', [database.entries, database.reviewLog], async () => {
+    const known = new Set(await database.entries.toCollection().primaryKeys())
+    const orphans = await database.reviewLog.filter(log => !known.has(log.entryId)).toArray()
+    await database.reviewLog.bulkDelete(orphans.map(log => log.id))
+    return orphans
+  })
+}
+
 async function digest(text: string) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
   return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
@@ -287,54 +314,34 @@ function mergeDeleted(target: Tombstones, source: Tombstones) {
 function parseRemote(text: string) {
   try {
     const parsed = fileSchema.parse(JSON.parse(text))
-    return { deleted: parsed.deleted, backup: parseBackup({ ...(parsed.backup as object), stories: parsed.stories ?? [] }) }
+    const backup = parsed.backup as { entries?: { id: string }[]; reviewLog?: { entryId: string }[] }
+    // 旧版可能上传过找不到词的复习记录：略过它们，不让整个文件读不出来。
+    const known = new Set(backup.entries?.map(entry => entry.id))
+    const reviewLog = Array.isArray(backup.reviewLog) ? backup.reviewLog.filter(log => known.has(log.entryId)) : backup.reviewLog
+    return { deleted: parsed.deleted, repaired: reviewLog?.length !== backup.reviewLog?.length, backup: parseBackup({ ...backup, reviewLog, stories: parsed.stories ?? [] }) }
   } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。') }
-}
-
-export type RemoteChanges = { sha: string; added: number; updated: number; removed: number }
-/** 只检查、不写入：GitHub 上有没有这台设备还没有的改动。 */
-export async function checkRemote(config: SyncConfig, database: KotobaDB = db, fetcher: Fetch = fetch): Promise<RemoteChanges | undefined> {
-  const state = await readState(database, config)
-  const remote = await readRemote(config, fetcher, state.sha)
-  if (!remote || remote.sha === state.sha) return undefined
-  const time = new Date().toISOString()
-  const parsed = parseRemote(remote.text)
-  const deleted = localDeleted(state, await exportBackup(database), time)
-  mergeDeleted(deleted, parsed.deleted)
-  const result = await applyRemote(parsed.backup, deleted, database, time, { first: !state.at, dry: true })
-  return result.added || result.updated || result.removed ? { sha: remote.sha, ...result } : undefined
-}
-
-export type LocalChanges = { key: string; entries: number }
-/** 这台设备有没有还没上传的改动。entries 是改动的表达条数，只改了场景或文章时为 0。 */
-export async function localChanges(config: SyncConfig, database: KotobaDB = db): Promise<LocalChanges | undefined> {
-  const state = await readState(database, config)
-  const local = await exportBackup(database)
-  const deleted = localDeleted(state, local, '')
-  for (const name of tables) for (const row of local[name] as Row[]) delete deleted[name][row.id]
-  const key = await digest(canonical({ backup: { ...local, exportedAt: '' }, deleted }))
-  if (key === state.hash) return undefined
-  const known = new Set(state.base.entries)
-  const present = new Set(local.entries.map(entry => entry.id))
-  const changed = local.entries.filter(entry => !known.has(entry.id) || stamp(entry) > (state.at ?? '')).length
-  return { key, entries: changed + state.base.entries.filter(id => !present.has(id)).length }
 }
 
 /**
  * 同步一次：读 GitHub 上的文件 → 合并进本机（包括删除）→ 把本机数据写回去。
  * 内容没变时不写；写入时别的设备刚好也写了，就重新读一遍再合并（最多 3 次）。
  */
-export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetcher: Fetch = fetch, now = new Date()): Promise<SyncResult> {
+export async function syncNow(config: SyncConfig, cancel?: AbortSignal, database: KotobaDB = db, network: Fetch = fetch, now = new Date()): Promise<SyncResult> {
+  const fetcher = cancel ? cancellable(network, cancel) : network
   const total: SyncResult = { added: 0, updated: 0, removed: 0, pushed: false }
   for (let attempt = 0; attempt < 3; attempt++) {
     const time = now.toISOString()
     const state = await readState(database, config)
     const remote = await readRemote(config, fetcher, state.sha)
-    const deleted = localDeleted(state, await exportBackup(database), time)
+    let parsed: ReturnType<typeof parseRemote> | undefined
     let remoteHash = remote ? state.hash : undefined
     if (remote && remote.sha !== state.sha) {
-      const parsed = parseRemote(remote.text)
-      remoteHash = await digest(canonical({ backup: { ...parsed.backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
+      parsed = parseRemote(remote.text)
+      remoteHash = parsed.repaired ? undefined : await digest(canonical({ backup: { ...parsed.backup, legacy: undefined, exportedAt: '' }, deleted: parsed.deleted }))
+    }
+    // 下载期间本机可能又有改动，合并前才统计删除。
+    const deleted = localDeleted(state, await exportBackup(database), time)
+    if (parsed) {
       mergeDeleted(deleted, parsed.deleted)
       const result = await applyRemote(parsed.backup, deleted, database, time, { first: !state.at })
       total.added += result.added
@@ -342,6 +349,7 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
       total.removed += result.removed
     }
 
+    await dropOrphans(database)
     const local = await exportBackup(database)
     // 合并后本机还在的记录（删除之后又改过或重新加入的）不再算删除。
     for (const name of tables) for (const row of local[name] as Row[]) delete deleted[name][row.id]
@@ -350,9 +358,10 @@ export async function syncNow(config: SyncConfig, database: KotobaDB = db, fetch
     const base = Object.fromEntries(tables.map(name => [name, (local[name] as Row[]).map(row => row.id)])) as Record<Table, string[]>
     let sha = remote?.sha
     if (hash !== remoteHash) {
+      try { parseBackup(local) } catch (error) { throw new Error('本机有一条数据不完整，为了不弄坏 GitHub 上的文件，这次没有上传。' + (error instanceof Error ? error.message : '')) }
       const file = { format: syncFormat, version: 1, savedAt: time, backup: { ...local, stories: undefined }, stories: local.stories, deleted }
       try {
-        sha = await writeRemote(config, JSON.stringify(file, null, 1) + '\n',
+        sha = await writeRemote(config, JSON.stringify(file) + '\n',
           remote?.sha, `Kotoba 同步：${local.entries.length} 条表达（${time.slice(0, 16).replace('T', ' ')} UTC）`, fetcher)
       } catch (error) {
         if (error instanceof Conflict) continue

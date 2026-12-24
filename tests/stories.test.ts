@@ -120,26 +120,26 @@ describe('场景文章', () => {
     const entry = await word('資料')
     const story = parseStoryReply(reply({ title: 'A', body: '資料。' }), 's', nextPlan([entry], []), now)
     await saveStory(story, db)
-    await syncNow(config, db, fetcher)
+    await syncNow(config, undefined, db, fetcher)
     const file = JSON.parse(store.text)
     expect(file.backup).not.toHaveProperty('stories')
     expect(file.stories).toHaveLength(1)
-    await syncNow(config, other, fetcher)
+    await syncNow(config, undefined, other, fetcher)
     expect(await other.stories.toArray()).toEqual([story])
-    expect(await syncNow(config, other, fetcher)).toMatchObject({ pushed: false })
+    expect(await syncNow(config, undefined, other, fetcher)).toMatchObject({ pushed: false })
 
     // 旧版设备写回的文件没有文章：本机的保留，并重新写上去。
     delete file.stories
     delete file.deleted.stories
     store.text = JSON.stringify(file)
     store.sha = 'old-client'
-    expect(await syncNow(config, other, fetcher)).toMatchObject({ removed: 0, pushed: true })
+    expect(await syncNow(config, undefined, other, fetcher)).toMatchObject({ removed: 0, pushed: true })
     expect(await other.stories.count()).toBe(1)
     expect(JSON.parse(store.text).stories).toHaveLength(1)
 
     await deleteStory(story.id, other)
-    await syncNow(config, other, fetcher)
-    expect(await syncNow(config, db, fetcher)).toMatchObject({ removed: 1 })
+    await syncNow(config, undefined, other, fetcher)
+    expect(await syncNow(config, undefined, db, fetcher)).toMatchObject({ removed: 1 })
     expect(await db.stories.count()).toBe(0)
   })
 

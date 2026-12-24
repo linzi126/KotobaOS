@@ -348,12 +348,6 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 .scene-mark.lg { width: 3.6rem; height: 3.6rem; border-radius: 18px; font-size: 1.7rem; }
 .scene-mark.sm { width: 2.1rem; height: 2.1rem; border-radius: 11px; font-size: 1rem; }
 
-/* —— 插图 —— */
-.picture { display: grid; place-items: center; flex: none; }
-.picture img { display: block; width: 5.5rem; height: 5.5rem; object-fit: contain; }
-.picture.tile { width: 2.9rem; height: 2.9rem; border-radius: 14px; background: var(--surface-2); color: var(--muted); font-size: 1.15rem; font-weight: 700; }
-.picture.tile img { width: 2.15rem; height: 2.15rem; }
-
 /* —— 首页：图标里的口袋 —— */
 .today { position: relative; margin: 1.6rem 0 1rem; color: #fff; }
 .today::before, .today::after { content: ''; position: absolute; top: -.75rem; width: 5.2rem; height: 3rem; border-radius: 13px; }
@@ -403,9 +397,7 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 /* —— 词条列表 —— */
 .entry-section h2 { display: flex; align-items: center; gap: .2rem; margin-top: 1.2rem; }
 .entry-list, .deck-list { list-style: none; padding: 0; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.entry-row { display: flex; align-items: center; gap: .85rem; padding: .8rem .45rem .8rem .9rem; }
-.row-lead { position: relative; align-self: flex-start; }
-.row-lead .dot { position: absolute; right: -.2rem; bottom: -.2rem; width: .8rem; height: .8rem; margin: 0; border: 2px solid var(--surface); }
+.entry-row { display: flex; align-items: center; gap: .55rem; padding: .85rem .45rem .85rem 1.1rem; }
 .entry-row + .entry-row { border-top: 1px solid var(--line); }
 .entry-row:hover { background: var(--surface-2); }
 .entry-link { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .05rem .6rem; color: var(--ink); text-decoration: none; }
@@ -451,7 +443,6 @@ p .speak .icon-button { margin-block: -.6rem; }
 .review-progress { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; margin: 0 0 1.25rem; }
 .review-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .3s; }
 .review-card { max-width: 44rem; margin-inline: auto; min-height: min(30rem, 62vh); display: flex; flex-direction: column; padding: 1.5rem; }
-.review-card .picture, .player .picture { margin: 0 auto .4rem; }
 .review-meta { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; justify-content: center; }
 .question { color: var(--muted); margin: .6rem 0 0; text-align: center; }
 .prompt { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; padding: 1.5rem 0; }
@@ -530,8 +521,6 @@ mark { padding: .05em .12em; border-radius: 5px; background: color-mix(in srgb, 
 
 /* —— 收录确认卡 —— */
 .draft-head { display: flex; align-items: flex-start; gap: .2rem; }
-.draft-head .picture { margin-right: .6rem; }
-.draft-head .picture img { width: 3.6rem; height: 3.6rem; }
 .draft-text { font-size: 1.6rem; font-weight: 750; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
 .draft-text.long { font-size: 1.2rem; }
 .draft-meaning { font-size: 1.08rem; margin: .4rem 0; }
@@ -584,9 +573,6 @@ small.pre { display: block; margin-top: .2rem; }
 .wgroup h2 { display: flex; align-items: center; gap: .5rem; font-size: 1rem; }
 .wgroup h2 .dot { margin: 0; }
 .word-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .6rem; }
-.word-card .picture { position: absolute; top: 50%; right: .9rem; transform: translateY(-50%); }
-.word-card .picture img { width: 3.4rem; height: 3.4rem; }
-.word-card:has(.picture) { padding-right: 4.9rem; }
 .word-card {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: .1rem; text-align: left; min-height: 0;
   padding: .9rem 1.1rem; border-radius: var(--radius); cursor: pointer; text-decoration: none; color: var(--ink); font-weight: 400;
@@ -645,15 +631,13 @@ small.pre { display: block; margin-top: .2rem; }
 
 /* —— 词条页：默认卡片，点「编辑」才是表单 —— */
 .entry-card { padding: 1.75rem; }
-.ec-head { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 1.1rem; }
-.ec-head .picture { width: 7.5rem; height: 7.5rem; border-radius: 24px; background: var(--surface-2); }
 .ec-reading { margin: 0; color: var(--muted); font-size: 1rem; }
 .ec-text { display: flex; align-items: center; gap: .3rem; }
 .ec-text h1 { text-wrap: balance; margin: 0; font-size: 2.4rem; line-height: 1.35; overflow-wrap: anywhere; }
 .ec-text.mid h1 { font-size: 1.75rem; }
 .ec-text.long { display: block; }
 .ec-text.long h1 { display: inline; font-size: 1.28rem; line-height: 1.6; }
-.ec-meaning { font-size: 1.15rem; margin: .3rem 0 0; }
+.ec-meaning { font-size: 1.15rem; margin: .3rem 0 1rem; }
 .ec-tags { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .ec-tags .dot { margin-right: .35rem; }
 .ec-block { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
@@ -686,13 +670,9 @@ small.pre { display: block; margin-top: .2rem; }
 .sentence-words h3 { margin: 0 0 .6rem; }
 .sentence-words ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.2rem, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .sentence-words a { display: flex; align-items: center; gap: .65rem; height: 100%; padding: .55rem .6rem; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink); text-decoration: none; }
-.sentence-words .tile { width: 2.4rem; height: 2.4rem; background: var(--surface); }
-.sentence-words .tile img { width: 1.9rem; height: 1.9rem; }
 .sw-text { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .4rem; line-height: 1.4; }
 .sw-text small { color: var(--muted); font-size: .78rem; }
 .sw-text > span { flex-basis: 100%; color: var(--ink-2); font-size: .85rem; overflow-wrap: anywhere; }
-.deck-row .picture { align-self: center; }
-.deck-row .picture img { width: 2.8rem; height: 2.8rem; }
 /* 答案不多时放在卡片中间，评分始终在底部。 */
 .answer::before { content: ''; margin-top: auto; }
 
@@ -717,9 +697,6 @@ small.pre { display: block; margin-top: .2rem; }
   .target { font-size: 2.3rem; }
   .target.long { font-size: 1.25rem; }
   .ec-text h1 { font-size: 2rem; }
-  .ec-head { gap: 1rem; }
-  .ec-head .picture { width: 5.75rem; height: 5.75rem; border-radius: 20px; }
-  .ec-head .picture img { width: 4.4rem; height: 4.4rem; }
   .reading-tools { flex-wrap: nowrap; }
   .reading-tabs { flex: 1; }
   .reading-tabs a { padding-inline: .3rem; font-size: .88rem; }

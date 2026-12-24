@@ -45,11 +45,6 @@ export default defineConfig({
         navigateFallbackDenylist: [/\/morphology\//],
         // 分词词典较大，首次推测读音时下载，之后离线可用。
         runtimeCaching: [{
-          // 插图共约 3.6 MB，看到哪张下载哪张，之后离线可用。
-          urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/pictures\/[\da-f-]+\.webp$/.test(url.pathname),
-          handler: 'CacheFirst',
-          options: { cacheName: 'kotoba-pictures-20261224', cacheableResponse: { statuses: [200] } },
-        }, {
           // 完整词表和解释分桶较多（共约 31 MB），查到哪个下载哪个，之后离线可用。
           // 文件名不带哈希：改数据格式时同时改文件名和缓存名。
           urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/lookup\/(?:word-\d{3}|full-\d{2})\.json$/.test(url.pathname),

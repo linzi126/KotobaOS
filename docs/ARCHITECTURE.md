@@ -12,13 +12,14 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 | `src/data/srs.ts`、`review.ts` | FSRS 卡片、掌握度、题型选择；出题顺序、评分、撤销 |
 | `src/data/prepare.ts`、`auto-scene.ts` | 自动整理：推测类型、场景、读音，查重，查词典 |
 | `src/data/lookup.ts` | 离线查词索引、模糊查询与中文反查、日语解释、相关词 |
-| `src/data/pictures.ts`、`breakdown.ts` | 单词插图对照；把句子拆成词库里的词 |
+| `src/data/breakdown.ts` | 把句子拆成词库里的词 |
+| `src/quick-add.ts` | 自动整理的输入和待确认卡片：放在页面之外，离开或刷新不丢失、不重复 |
 | `src/data/jlpt-deck.ts`、`jlpt.ts` | JLPT 词库加载、查询、加入学习与撤销；离线中文词典查询 |
 | `src/data/dictionary.ts`、`morphology.ts`、`reading.ts` | JMdict 分桶查询、Kuromoji Worker、读音推测 |
 | `src/data/speech.ts` | 系统语音与 Google 在线朗读 |
 | `src/data/chat-ai.ts`、`components/ChatAiPanel.vue` | AI 聊天补全：生成提示词，解析和校验粘贴回来的 JSON，按原文或读音配对后合并 |
 | `src/data/backup.ts`、`backup-crypto.ts` | 备份 v2 导出、预览、合并、撤销，可选加密 |
-| `src/data/sync.ts`、`src/sync-runner.ts` | GitHub 同步：读写仓库里的同步文件、合并（含删除记录）、撤销；自动同步的时机 |
+| `src/data/sync.ts`、`sync-background.ts`、`src/workers/sync.ts`、`src/sync-runner.ts` | GitHub 同步：读写仓库里的同步文件、合并（含删除记录）、撤销；后台线程；自动同步的时机 |
 | `src/data/settings.ts` | 偏好（IndexedDB）；启动时清除旧版保存的 API Key |
 | `src/store.ts` | 用 liveQuery 订阅 entries 和 scenes，供各页面共享 |
 | `src/views/` | 页面：场景地图、收录、复习、词库、JLPT 词库、场景、演练、条目、设置、旧版收件箱 |
@@ -41,5 +42,4 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 
 - 预缓存：应用壳、JMdict 常用词分桶、JLPT 词典分桶、JLPT 词库。
 - Kuromoji 资源在运行时按 CacheFirst 缓存。
-- 单词插图（`public/pictures/`）在运行时按 CacheFirst 缓存，不预缓存。
 - 新版本先等待确认；有未保存的输入时不会自动刷新。`public/sw-legacy.js` 负责接管旧版 Service Worker。

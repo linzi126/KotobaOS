@@ -32,7 +32,7 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 | `tests/search.test.ts`、`tests/e2e/search.spec.ts` | 搜索：罗马音各种打法、变形、排序、速度；首页搜索、输入法边打边搜、最近记录、返回保留结果 |
 | `tests/listen.test.ts`、`tests/e2e/listen.spec.ts` | 隐藏中文；连续朗读的顺序、停顿、暂停、翻卡、接着听、重听没记住的、朗读失败重试 |
 | `tests/e2e/startup.spec.ts` | 启动不白屏：数据库没有响应或被另一个页面占用、主程序下载失败或很慢 |
-| `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：填错令牌、连接、扫码链接、提示上传和更新、稍后、直接同步、令牌失效后重连、断开；GitHub 不回应时超时、重试 |
+| `tests/e2e/sync.spec.ts` | 两台设备通过假 GitHub 同步：填错令牌、连接、扫码链接、收录后和切出应用时自动上传、打开时自动更新、令牌失效后重连、断开；GitHub 不回应时超时、重试 |
 | `tests/repository-sync-service.test.mjs` | 通过模拟 GitHub 测试项目同步服务的账号限制、OAuth 回调、令牌续期、冲突和会话撤销 |
 | `tests/e2e/pwa-*.spec.ts`、`app-update.spec.ts` | Service Worker 更新、旧版接管、离线、更新说明 |
 
@@ -71,8 +71,13 @@ Windows 下如果在 Git Bash 里运行 Vitest 报「failed to find the runner�
 ## 界面检查
 
 - 界面改动后，用手机（Pixel 7）和电脑宽度、浅色和深色各截一遍主要页面：首页（空 / 有收录）、场景、复习（题目 / 答案）、词库、词条、收录、读物、设置。
-- 同时看一条单词和一条二十字以上的句子：字号、换行、插图、「拆开看」和评分按钮都不能互相挤占或遮住。
-- 改了 `design/pictures.txt` 后运行 `node scripts/build-pictures.mjs <图片目录>`，不能有「没有图片」或「重复」的提示。
+- 同时看一条单词和一条二十字以上的句子：字号、换行、「拆开看」和评分按钮都不能互相挤占或遮住。
+
+## 收录不重复、不卡住
+
+- 一次整理五行以上，整理途中确认或跳过前面的卡片、切到别的页面再回来、刷新页面：每个词只有一张卡，确认后词库里也只有一条。
+- 断开词典文件的网络后整理：约 8 秒后出卡片，读音和意思留空并说明原因，输入框恢复可用。
+- 词库有 1500 条以上时在手机上收录一个词，等自动同步期间页面仍能滚动和点击，不出现同步弹框。
 
 ## 精选短文与主题
 

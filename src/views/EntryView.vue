@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import SentenceWords from '../components/SentenceWords.vue'
-import WordPicture from '../components/WordPicture.vue'
 import MarkedText from '../components/MarkedText.vue'
 import { sizeClass } from '../text-size'
 import AppIcon from '../components/AppIcon.vue'
@@ -89,14 +88,9 @@ async function remove() {
     <p v-if="message" class="notice" role="status">{{ message }}</p>
 
     <section v-if="!editing" class="card entry-card" aria-label="表达内容">
-      <div class="ec-head">
-      <WordPicture :entry="entry" />
-      <div class="grow">
       <p v-if="entry.reading && entry.reading !== entry.text" class="ec-reading" lang="ja">{{ entry.reading }}</p>
       <div class="ec-text" :class="sizeClass(entry.text)" lang="ja"><h1>{{ entry.text }}</h1><SpeakButton :text="entry.text" /></div>
       <p class="ec-meaning" :class="{ muted: !entry.meaning }">{{ entry.meaning || '还没有中文意思，点「编辑」补上。' }}</p>
-      </div>
-      </div>
       <div class="ec-tags">
         <span class="chip small">{{ kindLabels[entry.kind] }}</span>
         <span class="chip small"><i :class="'dot m-' + mastery(entry.card)"></i>{{ masteryLabels[mastery(entry.card)] }}</span>
