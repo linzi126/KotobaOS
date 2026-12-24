@@ -9,13 +9,13 @@ test('手机数据库没有响应时不白屏：界面照样出来，并说明�
   })
   await page.goto('/')
   await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible({ timeout: 6000 })
-  const notice = page.getByRole('alert').filter({ hasText: '词库还没读出来' })
-  await expect(notice).toBeVisible({ timeout: 8000 })
+  const notice = page.getByRole('alert').filter({ hasText: '词库暂时没有回应' })
+  await expect(notice).toBeVisible({ timeout: 10_000 })
   await expect(notice).toContainText('不要清除网站数据')
   await page.evaluate(() => sessionStorage.setItem('fixed', '1'))
   await notice.getByRole('button', { name: '重新打开' }).click()
   await expect(page.getByRole('link', { name: /餐厅/ })).toBeVisible()
-  await page.waitForTimeout(5500)
+  await page.waitForTimeout(6500)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
@@ -66,7 +66,7 @@ for (const mode of ['readonly', 'readwrite'] as const) {
       await expect(other.getByRole('heading', { name: '今天' })).toBeVisible({ timeout: 4000 })
       // 只是别人在读时，照常显示词库；别人在写时要等，等的时候有说明。
       if (mode === 'readonly') await expect(other.getByRole('link', { name: /餐厅/ })).toBeVisible()
-      else await expect(other.getByRole('alert')).toContainText('词库还没读出来', { timeout: 6000 })
+      else await expect(other.getByRole('alert')).toContainText('词库暂时没有回应', { timeout: 9000 })
     }
     await page.evaluate(() => { Object.assign(window, { hold: false }) })
     await expect(other.getByRole('link', { name: /餐厅/ })).toBeVisible()

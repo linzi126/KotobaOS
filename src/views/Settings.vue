@@ -87,6 +87,7 @@ const pending = shallowRef<Backup & { legacy: boolean }>()
 const preview = ref<RestorePreview>()
 async function download() {
   backupMessage.value = ''
+  restored.value = false
   try {
     let data: unknown = await exportBackup()
     if (password.value) {
@@ -101,32 +102,61 @@ async function download() {
     backupMessage.value = '备份文件已生成。请把它保存到云盘或电脑。'
   } catch (error) { backupMessage.value = error instanceof Error ? error.message : '备份失败。' }
 }
+const restoring = ref<'' | 'reading' | 'writing'>('')
+const restored = ref(false)
+function closePreview() { pending.value = undefined; preview.value = undefined }
+/** 只列出会有变化的内容。 */
+const changes = computed(() => {
+  const plan = preview.value
+  if (!plan) return []
+  return ([['词汇', plan.entries, '条'], ['复习记录', plan.reviewLog, '条'], ['场景', plan.scenes, '个'], ['场景文章', plan.stories, '篇']] as const).flatMap(([name, item, unit]) => {
+    const parts = [item.add && `新增 ${item.add} ${unit}`, item.newer && `更新 ${item.newer} ${unit}`].filter(Boolean)
+    return parts.length ? [name + '：' + parts.join('，')] : []
+  })
+})
 async function chooseFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  input.value = ''
-  pending.value = undefined
-  preview.value = undefined
+  closePreview()
   backupMessage.value = ''
+  restored.value = false
   if (!file) return
+  restoring.value = 'reading'
   try {
-    let value: unknown = JSON.parse(await file.text())
-    const crypto = await import('../data/backup-crypto')
-    if (crypto.isEncryptedBackup(value)) value = await crypto.decryptBackup(value, password.value)
-    pending.value = parseBackup(value)
-    preview.value = await previewRestore(pending.value)
+    let data: unknown = JSON.parse(await file.text())
+    input.value = ''
+    const { decryptBackup, isEncryptedBackup } = await import('../data/backup-crypto')
+    if (isEncryptedBackup(data)) data = await decryptBackup(data, password.value)
+    const backup = parseBackup(data)
+    preview.value = await previewRestore(backup)
+    if (changes.value.length) pending.value = backup
+    else {
+      const count = `${backup.entries.length} 条词汇、${backup.scenes.length} 个场景`
+      backupMessage.value = preview.value.entries.older
+        ? `不用恢复：备份里的 ${count}，本机都有，而且本机的更新。`
+        : `不用恢复：备份里的 ${count}，和本机的完全一样。`
+      restored.value = true
+      closePreview()
+    }
   } catch (error) { backupMessage.value = error instanceof Error ? error.message : '无法读取这个文件。' }
+  finally { restoring.value = ''; input.value = '' }
 }
 async function confirmRestore() {
-  if (!pending.value) return
+  if (!pending.value || restoring.value) return
+  backupMessage.value = ''
+  restoring.value = 'writing'
   try {
-    const result = await restoreBackup(pending.value)
-    backupMessage.value = `恢复完成：新增 ${result.added} 条，更新 ${result.updated} 条，本机较新而保留 ${result.kept} 条。`
-    pending.value = undefined
-    preview.value = undefined
+    // 按种类说明，不把场景和词加在一起数。
+    const summary = changes.value.join('；')
+    await restoreBackup(pending.value)
+    backupMessage.value = '恢复完成。' + summary + '。'
+    restored.value = true
+    closePreview()
   } catch (error) { backupMessage.value = '恢复失败，本机数据没有改变：' + (error instanceof Error ? error.message : '') }
+  finally { restoring.value = '' }
 }
 async function undoRestore() {
+  restored.value = false
   backupMessage.value = await undoLastRestore() ? '已撤销上次恢复。' : '没有可撤销的恢复。'
 }
 const persisted = ref<boolean>()
@@ -158,18 +188,17 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
       <button type="button" class="primary" @click="download">导出到本地</button>
       <label class="button ghost file-button">从文件恢复…<input type="file" accept="application/json,.json" @change="chooseFile"></label>
     </div>
-    <div v-if="preview && pending" class="notice">
-      <p>{{ pending.legacy ? '这是旧版备份，会转换成新版格式。' : '' }}将要合并：</p>
-      <ul class="plain-list">
-        <li>场景：新增 {{ preview.scenes.add }}，更新 {{ preview.scenes.newer }}，相同 {{ preview.scenes.same }}</li>
-        <li>表达：新增 {{ preview.entries.add }}，更新 {{ preview.entries.newer }}，本机较新保留 {{ preview.entries.older }}，相同 {{ preview.entries.same }}</li>
-        <li>复习记录：新增 {{ preview.reviewLog.add }}</li>
-        <li>场景文章：新增 {{ preview.stories.add }}，更新 {{ preview.stories.newer }}</li>
-      </ul>
-      <p class="hint">不会删除本机已有的任何内容。</p>
-      <div class="actions"><button type="button" class="primary" @click="confirmRestore">确认恢复</button><button type="button" class="ghost" @click="pending = undefined; preview = undefined">取消</button></div>
+    <p v-if="restoring === 'reading'" role="status" class="hint">正在读取备份…</p>
+    <div v-if="preview && pending" class="notice backup-result">
+      <p>{{ pending.legacy ? '这是旧版备份，会转换成新版格式。' : '' }}将要补上：</p>
+      <ul class="plain-list"><li v-for="line in changes" :key="line">{{ line }}</li></ul>
+      <p class="hint">只会补上和更新，不会删除本机已有的内容。</p>
+      <div class="actions">
+        <button type="button" class="primary" :disabled="Boolean(restoring)" @click="confirmRestore">{{ restoring ? '正在恢复…' : '确认恢复' }}</button>
+        <button v-if="!restoring" type="button" class="ghost" @click="closePreview">取消</button>
+      </div>
     </div>
-    <p v-if="backupMessage" role="status" class="hint">{{ backupMessage }}</p>
+    <p v-if="backupMessage" role="status" :class="restored ? 'notice success backup-result' : 'hint'">{{ backupMessage }}</p>
     <details>
       <summary>更多</summary>
       <label class="field"><span class="label">备份口令（可选，至少 12 个字符；恢复加密备份时也填在这里）</span><input v-model="password" type="password" autocomplete="new-password"></label>
