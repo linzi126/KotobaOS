@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionMark from '../components/SectionMark.vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { formatTime } from '../data/app-update'
 import { backupFileName, exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
@@ -146,7 +147,7 @@ async function check() { updateResult.value = checkMessages[await checkForUpdate
 </script>
 
 <template>
-  <header class="page-head"><h1>设置</h1></header>
+  <header class="page-head"><SectionMark icon="sliders" /><h1>设置</h1></header>
 
   <SyncCard />
 

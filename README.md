@@ -32,6 +32,7 @@ npm run test:e2e
 - JLPT 词库：「【egg rolls】JLPT N1-N5 一万词」，作者 5mdld，**CC BY-NC 4.0**，仅限非商业使用。
 - JLPT 中文词典：「小梦的词书」LDream-wordbook 附带的词典，CC BY-SA 4.0 等。
 - 读音：JMdict（CC BY-SA 4.0）、Kuromoji + IPADIC（Apache 2.0）。
+- 单词插图：Microsoft Fluent Emoji（MIT）。
 
 详见 [离线词典与词库数据](docs/DICTIONARY.md) 及各 `public/*/NOTICE.txt`。
 

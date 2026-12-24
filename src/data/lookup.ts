@@ -119,7 +119,7 @@ export function searchFull(rows: FullRow[], key: string, limit = 20): Hit[] {
 }
 
 let deckWords: Promise<DeckWord[]> | undefined
-function allDeckWords() {
+export function allDeckWords() {
   deckWords ??= Promise.all(jlptLevels.map(loadLevel)).then(levels => levels.flat()).catch(error => { deckWords = undefined; throw error })
   return deckWords
 }

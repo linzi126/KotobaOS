@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WordPicture from '../components/WordPicture.vue'
+import { sizeClass } from '../text-size'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import SpeakButton from '../components/SpeakButton.vue'
@@ -274,8 +276,9 @@ async function turnOnSpeech() {
     <div class="review-progress" aria-hidden="true"><i :style="{ width: index / queue.length * 100 + '%' }"></i></div>
     <p v-if="resumed" class="muted small" role="status">接着上次的地方。<button type="button" class="link" @click="restart">从头开始</button></p>
     <section class="card review-card player" aria-label="单词卡片" @pointerdown="down" @pointerup="up" @pointercancel="from = undefined">
+      <WordPicture v-if="shown" :key="current.id" :entry="current" />
       <p class="reading" lang="ja">{{ current.reading !== current.text ? current.reading : '' }}</p>
-      <p class="target" :class="{ long: current.text.length > 10 }" lang="ja">{{ current.text }}</p>
+      <p class="target" :class="sizeClass(current.text)" lang="ja">{{ current.text }}</p>
       <div class="player-meaning">
         <span v-if="shown">{{ current.meaning || '（还没有中文意思）' }}</span>
         <button v-else type="button" class="ghost" @click="peek">{{ phase === 'recall' ? '想一想意思…' : '看中文' }}</button>

@@ -5,6 +5,7 @@ import MasteryBar from '../components/MasteryBar.vue'
 import SceneMark from '../components/SceneMark.vue'
 import SearchBox from '../components/SearchBox.vue'
 import SearchHits from '../components/SearchHits.vue'
+import ToolLink from '../components/ToolLink.vue'
 import { db } from '../data/db'
 import { todayCounts } from '../data/review'
 import { emptyStats, groupScenes } from '../data/scenes'
@@ -41,13 +42,6 @@ function hideMigration() {
 </script>
 
 <template>
-  <header class="page-head">
-    <div>
-      <p class="kicker">{{ date }}</p>
-      <h1>今天</h1>
-    </div>
-  </header>
-
   <SearchBox v-if="entries.length" v-model="query" class="home-search" />
   <template v-if="entries.length && query.trim()">
     <SearchHits :hits="hits.slice(0, 20)" :query="query" />
@@ -63,16 +57,30 @@ function hideMigration() {
     <button type="button" class="ghost" @click="hideMigration">知道了</button>
   </section>
 
-  <section class="card today" aria-label="今天的练习">
-    <nav v-if="today" class="today-counts" aria-label="今天">
-      <RouterLink class="count-link" :class="{ 'has-due': today.due }" to="/review?only=due" :aria-label="`待复习 ${today.due} 条，开始复习`"><span class="n">{{ today.due }}</span><span class="l">待复习</span></RouterLink>
-      <RouterLink class="count-link" to="/review?only=new" :aria-label="`新表达 ${today.fresh} 条，开始学习`"><span class="n">{{ today.fresh }}</span><span class="l">新表达</span></RouterLink>
-      <RouterLink class="count-link" to="/library" :aria-label="`已收录 ${entries.length} 条，查看词库`"><span class="n">{{ entries.length }}</span><span class="l">已收录</span></RouterLink>
-    </nav>
-    <RouterLink v-if="today && (today.due || today.fresh)" class="button primary" to="/review">开始复习</RouterLink>
-    <p v-else-if="loaded && entries.length">今天的复习完成了</p>
-    <RouterLink v-if="loaded && !entries.length" class="button primary" to="/add">收录第一条表达</RouterLink>
+  <!-- 今天要做的事装在图标那个口袋里，上沿露出两张单词卡。 -->
+  <section class="today" aria-label="今天的练习">
+    <div class="today-body">
+      <div class="today-title">
+        <h1>今天</h1>
+        <span>{{ date }}</span>
+      </div>
+      <nav v-if="today" class="today-counts" aria-label="今天">
+        <RouterLink class="count-link" to="/review?only=due" :aria-label="`待复习 ${today.due} 条，开始复习`"><span class="n">{{ today.due }}</span><span class="l">待复习</span></RouterLink>
+        <RouterLink class="count-link" to="/review?only=new" :aria-label="`新表达 ${today.fresh} 条，开始学习`"><span class="n">{{ today.fresh }}</span><span class="l">新表达</span></RouterLink>
+        <RouterLink class="count-link" to="/library" :aria-label="`已收录 ${entries.length} 条，查看词库`"><span class="n">{{ entries.length }}</span><span class="l">已收录</span></RouterLink>
+      </nav>
+      <RouterLink v-if="today && (today.due || today.fresh)" class="button" to="/review">开始复习</RouterLink>
+      <p v-else-if="loaded && entries.length">今天的复习完成了</p>
+      <RouterLink v-if="loaded && !entries.length" class="button" to="/add">收录第一条表达</RouterLink>
+    </div>
   </section>
+
+  <nav class="tools" aria-label="练习工具">
+    <ToolLink to="/dictation" icon="pen" label="听写" tone="coral" />
+    <ToolLink to="/listen" icon="headphones" label="连续朗读" tone="amber" />
+    <ToolLink to="/read?tab=featured" icon="book" label="精选短文" tone="green" />
+    <ToolLink to="/jlpt" icon="cap" label="JLPT 选词" tone="blue" />
+  </nav>
 
   <p v-if="loaded && entries.length && !syncConfig && backupOverdue()" class="hint">
     已经两周没有备份了，<RouterLink to="/settings">去备份或连接 GitHub</RouterLink>
@@ -91,10 +99,9 @@ function hideMigration() {
       <h3 v-if="group.name">{{ group.name }}</h3>
       <div class="scene-grid">
         <RouterLink v-for="scene in group.scenes" :key="scene.id" class="scene-tile" :to="'/scene/' + scene.id">
-          <SceneMark :icon="scene.icon" :name="scene.name" />
-          <span v-if="stats.get(scene.id)?.due" class="badge" :title="'待复习 ' + stats.get(scene.id)?.due">{{ stats.get(scene.id)?.due }}</span>
+          <SceneMark :icon="scene.icon" :name="scene.name" :group="scene.group" />
           <span class="tile-name">{{ scene.name }}</span>
-          <span class="tile-meta">{{ stats.get(scene.id)?.total ?? 0 }} 条</span>
+          <span class="tile-meta">{{ stats.get(scene.id)?.total ?? 0 }} 条<b v-if="stats.get(scene.id)?.due">{{ stats.get(scene.id)?.due }} 待复习</b></span>
           <MasteryBar v-if="stats.get(scene.id)?.total" :stats="stats.get(scene.id) ?? emptyStats()" />
         </RouterLink>
       </div>
@@ -104,7 +111,7 @@ function hideMigration() {
       <h3>其他</h3>
       <div class="scene-grid">
         <RouterLink class="scene-tile" to="/library?scene=-">
-          <SceneMark icon="他" name="未分场景" />
+          <SceneMark icon="他" name="未分场景" group="" />
           <span class="tile-name">未分场景</span>
           <span class="tile-meta">{{ unsorted.total }} 条</span>
           <MasteryBar :stats="unsorted" />

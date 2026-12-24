@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WordPicture from './WordPicture.vue'
+import { sizeClass } from '../text-size'
 import { computed } from 'vue'
 import { mojiUrl } from '../data/moji'
 import type { Draft } from '../data/prepare'
@@ -15,9 +17,10 @@ const scenes = computed(() => sceneNames(value.value.sceneIds))
 <template>
   <article class="card draft" :aria-label="'待确认：' + value.text">
     <div class="draft-head">
+      <WordPicture :entry="value" />
       <div class="grow">
         <p v-if="value.reading && value.reading !== value.text" class="reading" lang="ja">{{ value.reading }}</p>
-        <p class="draft-text" lang="ja">{{ value.text }}</p>
+        <p class="draft-text" :class="sizeClass(value.text)" lang="ja">{{ value.text }}</p>
       </div>
       <SpeakButton :text="value.text" />
       <a class="icon-button moji" :href="mojiUrl(value.text)" target="_blank" rel="noopener noreferrer" title="在 MOJi 辞書中查看" aria-label="在 MOJi 辞書中查看">M</a>

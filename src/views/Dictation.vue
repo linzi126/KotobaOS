@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import WordPicture from '../components/WordPicture.vue'
+import MarkedText from '../components/MarkedText.vue'
+import { sizeClass } from '../text-size'
 import { computed, nextTick, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
@@ -171,12 +174,13 @@ const turnOnSpeech = () => savePreferences({ speech: 'auto' })
 
       <div v-else class="answer">
         <p v-if="answer.trim()" role="status" :class="correct ? 'ok' : 'miss'">{{ correct ? '写对了' : '你写的是：' + answer }}</p>
+        <WordPicture :key="current.id" :entry="current" />
         <p v-if="diff" class="reading dictation-diff" lang="ja"><span v-for="(part, index) in diff" :key="index" :class="{ off: !part.ok }">{{ part.char }}</span></p>
         <p v-else-if="current.reading && current.reading !== current.text" class="reading" lang="ja">{{ current.reading }}</p>
-        <p class="target" lang="ja">{{ current.text }} <SpeakButton :text="dictationSpeech(current)" /></p>
+        <p class="target" :class="sizeClass(current.text)" lang="ja">{{ current.text }} <SpeakButton :text="dictationSpeech(current)" /></p>
         <p class="meaning">{{ current.meaning || '（还没有中文意思）' }}</p>
         <p v-if="tip" class="notice">{{ tip }}</p>
-        <div v-if="current.example" class="example"><p lang="ja">{{ current.example }} <SpeakButton :text="current.example" label="朗读例句" /></p><p v-if="current.exampleMeaning" class="muted">{{ current.exampleMeaning }}</p></div>
+        <div v-if="current.example" class="example"><p lang="ja"><MarkedText :sentence="current.example" :word="current.text" /> <SpeakButton :text="current.example" label="朗读例句" /></p><p v-if="current.exampleMeaning" class="muted">{{ current.exampleMeaning }}</p></div>
         <div class="ratings" :class="{ two: !correct }">
           <button v-if="correct" ref="nextButton" type="button" class="primary next" @click="next(true)">下一个</button>
           <template v-else-if="answer.trim()">
