@@ -1,5 +1,5 @@
 import { db } from './db'
-import { defaultScenes, sceneIcon, sceneIdFor } from './legacy'
+import { defaultScenes, plainIcon, sceneIcon, sceneIdFor } from './legacy'
 import { sceneSchema, type Entry, type Scene } from './schema'
 import { isDue, mastery, type Mastery } from './srs'
 
@@ -24,13 +24,23 @@ export async function ensureDefaultScenes(database = db, now = new Date()) {
   })
 }
 
-/** 默认场景用一个汉字作标记；还没选过标记的场景取名称首字，用户自己填的标记原样显示。 */
-const marks: Record<string, string> = {
-  '🌤️': '日', '🍜': '食', '💼': '仕', '🗣️': '会', '✉️': '文', '📝': '要', '📐': '設', '💻': '技', '🧪': '試', '🚨': '障', '💬': '話',
-  '🛍️': '買', '🏥': '医', '🏫': '学', '👨‍👩‍👧': '家', '🏦': '銀', '🏛️': '役', '🚃': '駅', '🏠': '住', '⚽': '動', '🎮': '遊', '☕': '談', '📰': '報',
-}
+/** 场景标记是一个字；没填过的取名称首字，用户自己填的原样显示。 */
 export function sceneMark(icon: string, name: string) {
-  return !icon || icon === '📁' ? [...name][0] ?? '・' : marks[icon] ?? icon
+  return plainIcon(icon) || ([...name][0] ?? '・')
+}
+
+/**
+ * 把旧版存下的表情图标换成一个字。不改修改时间：读 GitHub 和备份时也这样换，
+ * 每台设备得到的一样，不会互相覆盖。
+ */
+export async function dropEmojiIcons(database = db) {
+  // 每次启动都会调用：先只读检查，不和其他页面抢写入。
+  if (!(await database.scenes.toArray()).some(scene => plainIcon(scene.icon) !== scene.icon)) return 0
+  return database.transaction('rw', database.scenes, async () => {
+    const old = (await database.scenes.toArray()).filter(scene => plainIcon(scene.icon) !== scene.icon)
+    await database.scenes.bulkPut(old.map(scene => ({ ...scene, icon: plainIcon(scene.icon) })))
+    return old.length
+  })
 }
 
 export async function listScenes(database = db) {
@@ -45,7 +55,7 @@ export async function saveScene(input: Pick<Scene, 'name' | 'icon' | 'group'> & 
     if (scenes.some(scene => scene.id !== input.id && scene.name === name)) throw new Error('已经有同名场景。')
     const current = input.id ? scenes.find(scene => scene.id === input.id) : undefined
     const scene = sceneSchema.parse({
-      id: current?.id ?? 'scene-' + crypto.randomUUID(), name, icon: input.icon.trim() || '📁', group: input.group.trim() || '我的场景',
+      id: current?.id ?? 'scene-' + crypto.randomUUID(), name, icon: plainIcon(input.icon.trim()), group: input.group.trim() || '我的场景',
       order: current?.order ?? Math.max(-1, ...scenes.map(row => row.order)) + 1, note: input.note ?? current?.note ?? '',
       createdAt: current?.createdAt ?? now, updatedAt: now,
     })

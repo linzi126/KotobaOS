@@ -3,7 +3,8 @@ import SceneMark from '../components/SceneMark.vue'
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '../data/db'
-import { sceneMark, deleteScene, groupScenes, saveScene } from '../data/scenes'
+import { deleteScene, groupScenes, saveScene } from '../data/scenes'
+import { plainIcon } from '../data/legacy'
 import { scenes, stats } from '../store'
 
 const route = useRoute()
@@ -18,13 +19,13 @@ const editor = ref<HTMLElement>()
 function edit(id: string) {
   const scene = scenes.value.find(item => item.id === id)
   if (!scene) return
-  Object.assign(form, { id: scene.id, name: scene.name, icon: scene.icon === '📁' ? '' : sceneMark(scene.icon, scene.name), group: scene.group, note: scene.note })
+  Object.assign(form, { id: scene.id, name: scene.name, icon: plainIcon(scene.icon), group: scene.group, note: scene.note })
   message.value = ''
   editor.value?.scrollIntoView({ behavior: 'smooth' })
 }
 if (typeof route.query.edit === 'string') {
   const target = route.query.edit
-  void db.scenes.get(target).then(scene => { if (scene) Object.assign(form, { id: scene.id, name: scene.name, icon: scene.icon === '📁' ? '' : sceneMark(scene.icon, scene.name), group: scene.group, note: scene.note }) })
+  void db.scenes.get(target).then(scene => { if (scene) Object.assign(form, { id: scene.id, name: scene.name, icon: plainIcon(scene.icon), group: scene.group, note: scene.note }) })
 }
 
 async function submit() {
