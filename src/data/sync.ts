@@ -1,7 +1,7 @@
 // GitHub 同步：把本机词库保存成仓库里的一个 JSON 文件，多台设备通过它合并。
 // 手动同步直连 GitHub；项目同步用服务中转。两者共用同步文件与合并逻辑。
 import { z } from 'zod'
-import { canonical, exportBackup, parseBackup, type Backup } from './backup'
+import { canonical, exportBackup, parseBackup, syncedBackup, syncFormat, type Backup } from './backup'
 import { db, type KotobaDB } from './db'
 import { defaultScenes, sceneIdFor, plainIcon } from './legacy'
 import { projectSyncUrl } from './project-sync'
@@ -21,7 +21,6 @@ const configKey = 'kotoba-github-sync'
 /** 词库固定存在这个私有仓库里。令牌不能写进代码（代码和网页都是公开的），由用户在每台设备连接一次。 */
 export const syncRepo = 'linzi126/zhanggao-data'
 export const syncPath = 'kotoba-sync.json'
-export const syncFormat = 'kotoba-os-sync'
 const empty = <T>(make: () => T) => ({ scenes: make(), entries: make(), reviewLog: make(), stories: make() })
 
 const configSchema = z.object({
@@ -327,13 +326,11 @@ function mergeDeleted(target: Tombstones, source: Tombstones) {
 function parseRemote(text: string) {
   try {
     const parsed = fileSchema.parse(JSON.parse(text))
-    const backup = parsed.backup as { scenes?: { icon?: string }[]; entries?: { id: string }[]; reviewLog?: { entryId: string }[] }
-    // 旧版可能上传过找不到词的复习记录：略过它们，不让整个文件读不出来。
-    const known = new Set(backup.entries?.map(entry => entry.id))
-    const reviewLog = Array.isArray(backup.reviewLog) ? backup.reviewLog.filter(log => known.has(log.entryId)) : backup.reviewLog
+    const original = parsed.backup as { scenes?: { icon?: string }[]; reviewLog?: unknown[] }
+    const backup = syncedBackup(parsed)
     // 旧版场景里的表情图标读取时会换成字，写回去才真的去掉。
-    const repaired = reviewLog?.length !== backup.reviewLog?.length || Boolean(backup.scenes?.some(scene => scene.icon && plainIcon(scene.icon) !== scene.icon))
-    return { deleted: parsed.deleted, repaired, backup: parseBackup({ ...backup, reviewLog, stories: parsed.stories ?? [] }) }
+    const repaired = backup.reviewLog?.length !== original.reviewLog?.length || Boolean(original.scenes?.some(scene => scene.icon && plainIcon(scene.icon) !== scene.icon))
+    return { deleted: parsed.deleted, repaired, backup: parseBackup(backup) }
   } catch { throw new Error('GitHub 上的同步文件格式不对，没有改动本机数据。') }
 }
 

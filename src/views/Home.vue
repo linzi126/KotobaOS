@@ -19,7 +19,7 @@ const query = useSearchQuery()
 const hits = computed(() => searchEntries(entries.value, query.value))
 
 const today = ref<{ due: number; fresh: number }>()
-watch([entries, now], async () => { today.value = await todayCounts(preferences.dailyNew) }, { immediate: true })
+watch([entries, now, () => preferences.dailyNew], async () => { today.value = await todayCounts(preferences.dailyNew) }, { immediate: true })
 
 // 场景筛选：默认只显示有收录的场景，可切到「全部」；选择记在本机。一条都没收录时显示全部。
 type SceneFilter = 'used' | 'all'
