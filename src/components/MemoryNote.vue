@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { storyLimit, storySchema, type Entry, type Scene } from '../data/schema'
+import { formatsFor } from '../data/reading-context'
 import { findForm, saveStory } from '../data/stories'
 
 const props = defineProps<{ scene: Scene; words: Entry[]; focus?: Entry }>()
 const emit = defineEmits<{ saved: [] }>()
 const key = 'kotoba-memory:' + props.scene.id
-const blank = { title: '', body: '', genre: '短文', translation: '' }
+const blank = { title: '', body: '', genre: '', translation: '' }
 const draft = reactive({ ...blank })
 const message = ref('')
 const busy = ref(false)
@@ -31,10 +32,11 @@ async function save() {
   busy.value = true
   try {
     const now = new Date().toISOString()
+    const kind = draft.genre.trim() || '短文'
     const story = storySchema.parse({
       id: crypto.randomUUID(), sceneId: props.scene.id,
-      title: draft.title.trim() || props.scene.name + ' · ' + draft.genre,
-      genre: '自写 · ' + draft.genre, body: draft.body, translation: draft.translation.trim(),
+      title: draft.title.trim() || props.scene.name + ' · ' + kind,
+      genre: '自写 · ' + kind, body: draft.body, translation: draft.translation.trim(),
       entryIds: hits.value.map(word => word.id),
       uses: hits.value.filter(word => word.form.length <= 100).map(word => ({ entryId: word.id, form: word.form })),
       skipped: [], createdAt: now, updatedAt: now,
@@ -52,9 +54,11 @@ async function save() {
     <h2>写下「{{ scene.name }}」里的一个片段</h2>
     <p class="hint">回想当时谁在做什么，{{ focus ? '用上「' + focus.text + '」' : '用上本场景的表达' }}。也可以粘贴遇到的原文。</p>
     <fieldset :disabled="busy">
-      <label>形式<select v-model="draft.genre"><option v-for="kind in ['短文','对话','特殊用法','工作邮件','会议纪要']" :key="kind">{{ kind }}</option></select></label>
+      <label>形式<input v-model="draft.genre" list="note-formats" maxlength="35" placeholder="短文">
+        <datalist id="note-formats"><option v-for="kind in formatsFor(scene.name)" :key="kind" :value="kind" /></datalist>
+      </label>
       <label>标题（选填）<input v-model="draft.title" maxlength="100" placeholder="例如：临时更改预约时间"></label>
-      <label>日语原文<textarea v-model="draft.body" lang="ja" rows="4" maxlength="10000" required placeholder="每段或每句对话写一行"></textarea></label>
+      <label>日语原文<textarea v-model="draft.body" lang="ja" rows="4" maxlength="10000" required placeholder="每段、每条记录或每句对话写一行"></textarea></label>
       <label>中文对照（选填）<textarea v-model="draft.translation" rows="2" maxlength="10000" placeholder="与原文逐行对应"></textarea></label>
     </fieldset>
     <p aria-live="polite">匹配到 {{ hits.length }} 条表达 <span lang="ja">{{ hits.map(word => word.text).join('、') }}</span></p>

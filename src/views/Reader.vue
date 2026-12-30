@@ -22,20 +22,19 @@ const title = computed(() => id.value === '-' ? '未分场景' : scenes.value.fi
 const list = computed(() => id.value ? filterEntries(entries.value, { sceneId: id.value }) : [])
 const scene = computed(() => scenes.value.find(item => item.id === id.value))
 const graph = computed(() => scene.value ? readingGraph(scene.value, list.value, stories.value) : undefined)
-const tab = computed(() => {
-  if (!entries.value.length) return 'empty'
-  if (!scene.value || route.query.tab === 'lines') return 'lines'
-  return route.query.tab === 'story' ? 'story' : 'memory'
-})
-const tabs = computed(() => scene.value
-  ? [['memory', '记忆片段'], ['lines', '逐词例句'], ['story', '文章管理']]
-  : [['lines', '逐词例句']])
-const targets = computed(() => route.query.gaps === '1'
+// 两个旧地址都进入同一阅读流。只有管理操作单独打开。
+const managing = computed(() => Boolean(scene.value) && route.query.tab === 'story')
+const focus = computed(() => list.value.find(entry => entry.id === route.query.word))
+const again = computed(() => route.query.again === '1' && focus.value)
+const previous = computed(() => again.value ? [...new Set(graph.value?.byWord.get(again.value.id)?.map(item => item.genre))] : [])
+const targets = computed(() => again.value ? [again.value] : route.query.gaps === '1'
   ? graph.value?.missing.filter(word => !route.query.word || word.id === route.query.word)
   : undefined)
 const limit = ref(pageSize)
-watch(id, () => { limit.value = pageSize })
-const shown = computed(() => tab.value !== 'lines' ? [] : list.value.slice(0, limit.value))
+watch([id, focus], () => { limit.value = pageSize })
+// 默认只为缺片段的词加载例句。单独选词时可同时查阅它的其他用法。
+const supplement = computed(() => managing.value ? [] : focus.value ? [focus.value] : graph.value?.missing ?? list.value)
+const shown = computed(() => supplement.value.slice(0, limit.value))
 
 const showChinese = ref((() => { try { return localStorage.getItem('kotoba-reader-zh') !== '0' } catch { return true } })())
 watch(showChinese, value => { try { localStorage.setItem('kotoba-reader-zh', value ? '1' : '0') } catch { /* 只在本页有效 */ } })
@@ -53,8 +52,9 @@ async function load(entry: Entry) {
 watch(shown, rows => { for (const entry of rows) if (!results.has(keyOf(entry))) void load(entry) }, { immediate: true })
 const items = computed(() => shown.value.map(entry => {
   const state = results.get(keyOf(entry)) ?? {}
-  return { entry, state, passages: state.passages?.map(item => ({ ...item, parts: markWords(item.ja, entry, list.value) })) }
-}))
+  const existing = new Set(graph.value?.byWord.get(entry.id)?.flatMap(item => item.lines.map(line => line.ja)))
+  return { entry, state, passages: state.passages?.filter(item => !existing.has(item.ja)).map(item => ({ ...item, parts: markWords(item.ja, entry, list.value) })) }
+}).filter(item => !graph.value?.byWord.has(item.entry.id) || item.passages?.length))
 </script>
 
 <template>
@@ -67,22 +67,22 @@ const items = computed(() => shown.value.map(entry => {
 
   <nav v-if="options.length" class="chips" aria-label="选择场景">
     <RouterLink v-for="option in options" :key="option.id" class="chip" :class="{ on: option.id === id }"
-      :to="{ path: '/read/' + option.id, query: { tab: tab === 'memory' || id === '-' ? undefined : tab } }" replace>{{ option.label }}</RouterLink>
+      :to="'/read/' + option.id" replace>{{ option.label }}</RouterLink>
   </nav>
   <div v-if="loaded && options.length" class="reading-tools">
-    <div role="radiogroup" class="reading-tabs" aria-label="读物类型">
-      <RouterLink v-for="[key, label] in tabs" :key="key" role="radio" :aria-checked="tab === key" :class="{ selected: tab === key }"
-        :to="{ path: '/read/' + id, query: { tab: key } }" replace>{{ label }}</RouterLink>
-    </div>
+    <RouterLink v-if="managing" :to="'/read/' + id">← 返回读物</RouterLink>
+    <RouterLink v-else-if="scene" :to="{ path: '/read/' + id, query: { tab: 'story' } }">文章管理</RouterLink>
     <button type="button" class="ghost" :aria-pressed="showChinese" @click="showChinese = !showChinese">{{ showChinese ? '隐藏中文' : '显示中文' }}</button>
   </div>
-  <template v-if="loaded && tab === 'empty'">
+  <template v-if="loaded && !entries.length">
     <p class="notice">先把表达收录到场景，读物就会按你的词汇匹配。<RouterLink to="/add">去收录</RouterLink></p>
   </template>
-  <MemoryReader v-else-if="tab === 'memory' && scene && graph && list.length" :key="scene.id"
+  <MemoryReader v-else-if="!managing && scene && graph && list.length" :key="scene.id"
     :scene="scene" :words="list" :graph="graph" :show-chinese="showChinese" />
-  <SceneStory v-else-if="tab === 'story' && scene" :key="scene.id" :scene="scene" :entries="list" :missing="graph?.missing ?? []" :targets="targets" :show-chinese="showChinese" />
-  <section v-else-if="items.length" class="card" aria-label="读物内容">
+  <SceneStory v-else-if="managing && scene" :key="scene.id" :scene="scene" :entries="list" :missing="graph?.missing ?? []" :targets="targets" :previous="previous" :show-chinese="showChinese" />
+  <p v-else-if="loaded && !list.length" class="empty">这个场景还没有表达。<RouterLink to="/add">去收录</RouterLink></p>
+  <section v-if="items.length" class="card" aria-label="补充例句">
+    <h2>{{ focus && graph?.byWord.has(focus.id) ? '其他用法' : '补充例句' }}</h2>
     <p v-if="id === '-'" class="hint">打开词条，点击「编辑」选择场景后，就能把这条表达关联到场景读物。</p>
     <article v-for="{ entry, state, passages } in items" :key="entry.id" class="reader-item" :aria-label="entry.text">
       <p class="reader-word"><RouterLink :to="'/entry/' + entry.id" lang="ja">{{ entry.text }}</RouterLink><span v-if="entry.reading && entry.reading !== entry.text" lang="ja">（{{ entry.reading }}）</span><template v-if="showChinese && entry.meaning"> {{ entry.meaning }}</template></p>
@@ -95,8 +95,7 @@ const items = computed(() => shown.value.map(entry => {
       <p v-else-if="state.failed" class="hint" role="alert">词典暂时打不开。<button type="button" class="link" @click="load(entry)">重试</button></p>
       <p v-else-if="!passages" class="hint">正在找例句…</p>
     </article>
-    <p v-if="list.length > limit" class="actions"><button type="button" class="ghost" @click="limit += pageSize">再显示 {{ Math.min(pageSize, list.length - limit) }} 条</button></p>
+    <p v-if="supplement.length > limit" class="actions"><button type="button" class="ghost" @click="limit += pageSize">再显示 {{ Math.min(pageSize, supplement.length - limit) }} 条</button></p>
   </section>
-  <p v-else-if="loaded" class="empty">{{ options.length ? '这个场景还没有表达。' : '还没有收录表达。' }}<RouterLink to="/add">去收录</RouterLink></p>
-  <p v-if="items.length" class="hint">例句来自词条里保存的例句和备注、AI 补全的场景句、JLPT 词库、Tatoeba 和维基词典，应用不会自己编句子。词典例句多为通用句子或搭配，部分 Tatoeba 中文为机器翻译，仅供参考。</p>
+  <p v-if="items.length" class="hint">通用例句仅供参考，不计入场景覆盖。部分 Tatoeba 译文由机器翻译。</p>
 </template>

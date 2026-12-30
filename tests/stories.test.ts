@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { speechLine } from '../src/data/reading-context'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readingGraph } from '../src/data/memories'
 import { gradeEntry } from '../src/data/review'
@@ -203,4 +204,20 @@ describe('场景与词汇的双向关联', () => {
     await undoLastRestore(db)
     expect(await exportBackup(db)).toEqual({ ...before, exportedAt: expect.any(String) })
   })
+})
+
+it('根据实际用途选体裁，允许门诊清单和自由填写的载体，不强制剧情或字数', async () => {
+  const medical = { name: '医院・药局', group: '生活', note: '' }
+  const words = [await word('問診票')]
+  const plan = nextPlan(words, [])
+  expect(storyPrompt(medical, plan, map(words))).toContain('初诊问诊表')
+  const custom = storyPrompt(medical, plan, map(words), '随访提醒', '复诊前填写', ['门诊公告'])
+  for (const text of ['随访提醒', '复诊前填写', '已有形式：门诊公告', '問診票']) expect(custom).toContain(text)
+  expect(custom).not.toContain('正文约')
+})
+
+it('问诊表和时间保留字段名，对话省略说话人', () => {
+  expect(speechLine('症状：発熱', '问诊表')).toBe('症状：発熱')
+  expect(speechLine('10:00 受付開始', '门诊公告')).toBe('10:00 受付開始')
+  expect(speechLine('患者：熱があります。', '就诊对话')).toBe('熱があります。')
 })

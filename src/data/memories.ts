@@ -1,7 +1,7 @@
 import { guessScenes } from './auto-scene'
 import { noteLines } from './chat-ai'
 import { defaultScenes, sceneIdFor } from './legacy'
-import { samples, situations } from './samples'
+import { samples, situations, notices } from './samples'
 import { coverage, findForm, highlight } from './stories'
 import type { Entry, Scene, Story } from './schema'
 
@@ -85,7 +85,7 @@ export function readingGraph(scene: Scene, entries: Entry[], stories: Story[]) {
   }
   // 默认场景被改作其他用途后，不再用原场景的示例。
   const tag = defaultScenes.find(item => item.name === scene.name && sceneIdFor(item.tag) === scene.id)?.tag
-  for (const item of [...situations, ...samples]) {
+  for (const item of [...notices, ...situations, ...samples]) {
     if ('scene:' + item.scene !== tag) continue
     add('sample:' + item.title, item.title, item.kind, '内置', item.lines.map(line => line[0]).join('\n'), item.lines.map(line => line[1]).join('\n'))
   }

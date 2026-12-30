@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import type { Entry, Scene } from '../data/schema'
 import { coverage, deleteStory, highlight, nextPlan, parseStoryReply, pendingEntries, saveStory, storyPrompt, undoStory } from '../data/stories'
+import { formatsFor, speechLine } from '../data/reading-context'
 import { stories } from '../store'
 import ChatAiPanel from './ChatAiPanel.vue'
 import SpeakButton from './SpeakButton.vue'
 
-const props = defineProps<{ scene: Scene; entries: Entry[]; missing: Entry[]; targets?: Entry[]; showChinese: boolean }>()
+const props = defineProps<{ scene: Scene; entries: Entry[]; missing: Entry[]; targets?: Entry[]; previous: string[]; showChinese: boolean }>()
 const message = ref('')
 const failed = ref(false)
 const canUndo = ref(false)
@@ -16,13 +17,16 @@ const confirming = ref('')
 const byId = computed(() => new Map(props.entries.map(entry => [entry.id, entry])))
 const own = computed(() => stories.value.filter(story => story.sceneId === props.scene.id))
 const pending = computed(() => props.targets ?? props.missing)
-const separate = ref(false)
-const plan = computed(() => {
-  const batch = pending.value.slice(0, 8)
-  return nextPlan(props.entries, props.targets || separate.value ? [] : own.value, batch)
-})
+const extend = ref(false)
+const finished = ref(false)
+const batch = computed(() => pending.value.slice(0, 8))
+const continuation = computed(() => props.targets ? undefined : nextPlan(props.entries, own.value, batch.value))
+const plan = computed(() => extend.value && continuation.value?.story
+  ? continuation.value : nextPlan(props.entries, [], batch.value))
 const genre = ref('')
-const prompt = computed(() => plan.value.add.length ? storyPrompt(props.scene, plan.value, byId.value, genre.value) : '')
+const task = ref('')
+const prompt = computed(() => plan.value.add.length
+  ? storyPrompt(props.scene, plan.value, byId.value, genre.value, task.value, props.previous) : '')
 const lines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean)
 const shown = computed(() => [...own.value].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(story => {
   const result = coverage(story, byId.value)
@@ -35,7 +39,7 @@ const shown = computed(() => [...own.value].sort((a, b) => b.createdAt.localeCom
     skipped: result.missing.map(entry => ({ entry, reason: result.reasons.get(entry.id) })),
     body: body.map((text, index) => ({
       text, parts: highlight(text, result.used), zh: paired ? translation[index] : '',
-      speech: text.replace(/^[^「」：:。]{1,10}[：:]\s*/u, ''),
+      speech: speechLine(text, story.genre),
     })),
   }
 }))
@@ -51,7 +55,10 @@ function apply(reply: string, done: () => void) {
   void run(async () => {
     const current = plan.value
     const story = parseStoryReply(reply, props.scene.id, current)
+    if (!story.genre && genre.value.trim()) story.genre = genre.value.trim()
     await saveStory(story)
+    finished.value = props.previous.length > 0
+    extend.value = false
     done()
     const left = pendingEntries(current.add, [story])
     return '已保存「' + story.title + '」。' + (left.length ? '这些没有写进去，留到下次再加：' + left.map(entry => entry.text).join('、') : '')
@@ -61,26 +68,25 @@ function remove(id: string) {
   confirming.value = ''
   void run(async () => { await deleteStory(id); return '文章已删除，里面的表达可以重新写进新文章。' }, true)
 }
-function undo() { void run(async () => await undoStory() ? '已撤销。' : '没有可以撤销的改动。', false) }
+function undo() { finished.value = false; void run(async () => await undoStory() ? '已撤销。' : '没有可以撤销的改动。', false) }
 </script>
 
 <template>
   <p v-if="message" class="notice" :class="{ error: failed }" :role="failed ? 'alert' : 'status'">{{ message }} <button v-if="canUndo && !failed" type="button" class="link" :disabled="busy" @click="undo">撤销</button></p>
 
-  <section v-if="plan.add.length" class="card" aria-label="写文章">
-    <h2 v-if="targets">只补还没有记忆片段的表达</h2>
-    <h2 v-else-if="plan.story">有 {{ pending.length }} 条新表达还没写进文章</h2>
-    <h2 v-else>{{ own.length ? '写新的一篇' : '把收录的表达写成一篇文章' }}</h2>
-    <label v-if="!targets && (plan.story || separate)"><input v-model="separate" type="checkbox"> 另写一个片段，保留原文</label>
-    <p class="muted">{{ plan.story ? '会在「' + plan.story.title + '」的基础上加进去，原来的内容保留。' : '收录时准备好的例句和场景句会作为素材一起放进提示词。' }}</p>
+  <section v-if="plan.add.length && !finished" class="card" aria-label="写文章">
+    <h2 v-if="previous.length">换个场合再练</h2>
+    <h2 v-else>为 {{ pending.length }} 条待补表达写读物</h2>
+    <p v-if="previous.length" class="hint">已有{{ previous.join('、') }}。这次另写一篇，保留原文。</p>
     <p lang="ja">{{ plan.add.map(entry => entry.text).join('、') }}</p>
     <p v-if="pending.length > plan.add.length" class="hint">本次写 {{ plan.add.length }} 条，其余 {{ pending.length - plan.add.length }} 条保存后接着写。</p>
-    <label v-if="!plan.story">文章体裁
-      <select v-model="genre">
-        <option value="">按场景选择</option>
-        <option v-for="kind in ['场景短文', '特殊用法', '生活随笔', '实用说明文', '工作邮件', '会议纪要', '项目周报', '公告通知', '日常对话']" :key="kind">{{ kind }}</option>
-      </select>
+    <label v-if="continuation?.story"><input v-model="extend" type="checkbox"> 续写「{{ continuation.story.title }}」</label>
+    <label>使用情境（选填）<input v-model="task" maxlength="160" placeholder="谁在什么情况下，要办什么事？"></label>
+    <label v-if="!plan.story">读物形式（选填）
+      <input v-model="genre" maxlength="40" list="scene-formats" placeholder="留空自动选择，或输入任意形式">
+      <datalist id="scene-formats"><option v-for="kind in formatsFor(scene.name)" :key="kind" :value="kind" /></datalist>
     </label>
+    <p v-if="!plan.story" class="hint">例如{{ formatsFor(scene.name).slice(0, 3).join('、') }}。可复制提示词，交给 AI 按实际用途撰写。</p>
     <ChatAiPanel compact :prompt="prompt" :count="plan.add.length" :storage-key="'kotoba-story-reply-' + scene.id" apply-label="核对并保存文章" :busy="busy" @apply="apply" />
   </section>
 
@@ -98,7 +104,7 @@ function undo() { void run(async () => await undoStory() ? '已撤销。' : '没
       <template v-else><span class="small">确定删除？</span><button type="button" class="small danger" :disabled="busy" @click="remove(story.id)">删除</button><button type="button" class="ghost small" @click="confirming = ''">取消</button></template>
     </div>
   </article>
-  <p v-if="targets && !plan.add.length" class="hint">本次待补词已处理。<RouterLink :to="'/read/' + scene.id">查看场景覆盖情况</RouterLink></p>
+  <p v-if="finished || (targets && !plan.add.length)" class="hint">本次待补词已处理。<RouterLink :to="'/read/' + scene.id">查看场景覆盖情况</RouterLink></p>
 
   <p v-else-if="!plan.add.length" class="hint">当前没有待补的表达。<RouterLink :to="'/read/' + scene.id">返回记忆片段</RouterLink></p>
 </template>

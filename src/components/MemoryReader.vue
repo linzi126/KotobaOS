@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Entry, Scene } from '../data/schema'
 import type { ReadingGraph } from '../data/memories'
+import { speechLine } from '../data/reading-context'
 import SpeakButton from './SpeakButton.vue'
 import MemoryNote from './MemoryNote.vue'
 
@@ -43,7 +44,7 @@ function saved() {
       <button class="link" :aria-pressed="gaps" @click="gaps = !gaps; select()">{{ gaps ? '查看全部' : '待补 ' + graph.missing.length + ' 条' }}</button>
     </div>
     <progress :value="graph.byWord.size" :max="words.length" aria-label="场景词汇覆盖"></progress>
-    <p class="hint">点词看它出现的片段。仅统计本场景正文里匹配到的表达，通用词典例句不计入。</p>
+    <p class="hint">点词查看相关片段和例句，也可以换个场合再练。</p>
     <input v-if="words.length > 16" v-model="search" type="search" aria-label="查找场景词汇" placeholder="查找日语、读音或释义">
     <div class="word-cloud">
       <button v-for="word in filtered.slice(0, wordLimit)" :key="word.id" class="word" :class="{ gap: !graph.byWord.has(word.id) }"
@@ -61,18 +62,18 @@ function saved() {
     <div class="actions">
       <button class="ghost small" :aria-expanded="writing" @click="writing = !writing">{{ writing ? '收起原文' : '自己写片段' }}</button>
       <RouterLink v-if="targets.length && (!focus || !visible.length)" class="button primary small" :to="writeLink">为 {{ targets.length }} 条待补词写读物</RouterLink>
+      <RouterLink v-else-if="focus && visible.length" class="button primary small"
+        :to="{ path: base, query: { tab: 'story', again: '1', word: focus.id } }">换个场合再练</RouterLink>
     </div>
   </section>
   <MemoryNote v-if="writing" :scene="scene" :words="words" :focus="focus" @saved="saved" />
-  <p v-if="gaps && !focus && !writing" class="empty">{{ targets.length ? '选择上方一个待补词，单独为它添加用法，或一次补写多个词。' : '这个场景的词都已有对应片段。' }}</p>
-  <p v-else-if="!visible.length && !writing" class="empty">还没有{{ focus ? '用到「' + focus.text + '」的' : '匹配的' }}片段。可以自己写，也可以复制待补词的提示词，请 AI 写短文、对话或特殊用法。</p>
   <template v-if="visible.length">
     <h2 class="count">{{ focus ? '含「' + focus.text + '」的片段' : '记忆片段' }} · {{ visible.length }}</h2>
     <article v-for="memory in visible.slice(0, limit)" :key="memory.id" class="card memory" :aria-label="memory.title">
       <p class="kicker">{{ memory.genre }} · {{ memory.source }}</p>
       <h2 lang="ja">{{ memory.title }}</h2>
       <div v-for="(line, index) in memory.lines" :key="index" class="paragraph">
-        <p class="story-line" lang="ja"><template v-for="(part, i) in line.parts" :key="i"><RouterLink v-if="part.entryId" :class="{ focus: focus?.id === part.entryId }" :to="'/entry/' + part.entryId">{{ part.text }}</RouterLink><template v-else>{{ part.text }}</template></template> <SpeakButton :text="line.ja.replace(/^[^「」：:。]{1,10}[：:]\s*/u, '')" /></p>
+        <p class="story-line" lang="ja"><template v-for="(part, i) in line.parts" :key="i"><RouterLink v-if="part.entryId" :class="{ focus: focus?.id === part.entryId }" :to="'/entry/' + part.entryId">{{ part.text }}</RouterLink><template v-else>{{ part.text }}</template></template> <SpeakButton :text="speechLine(line.ja, memory.genre)" /></p>
         <p v-if="showChinese && line.zh" class="reader-zh">{{ line.zh }}</p>
       </div>
       <p v-if="showChinese && memory.translation" class="reader-zh">{{ memory.translation }}</p>

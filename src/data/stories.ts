@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import { extractJson, noteLines } from './chat-ai'
 import { db, type KotobaDB } from './db'
+import { formatsFor } from './reading-context'
 import { formIn, type Part } from './reader'
 import { storyLimit, storySchema, type Entry, type Scene, type Story } from './schema'
 import { normalized } from './search-keys'
@@ -81,9 +82,8 @@ function materialLine(entry: Entry, index: number) {
   return wordLine(entry, index) + material.map(value => '\n   素材：' + value).join('')
 }
 
-export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan: StoryPlan, entries: Map<string, Entry>, genre = '') {
+export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan: StoryPlan, entries: Map<string, Entry>, genre = '', task = '', previous: string[] = []) {
   const words = [...plan.keep, ...plan.add]
-  const size = Math.min(1200, Math.max(100, words.length * 40))
   const lines = [
     '你是在日本生活和工作多年的日语母语编辑，熟悉日本人在职场、生活、学校等场合真实使用的日语。',
     `场景：${scene.group} · ${scene.name}${scene.note ? `（${scene.note}）` : ''}`,
@@ -105,22 +105,24 @@ export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan:
       plan.add.map(materialLine).join('\n'),
     )
   } else {
-    lines.push('请写一篇文章，自然地用上下面所有表达：', words.map(materialLine).join('\n'))
+    lines.push('请写一个实际会使用的日语片段，自然地用上下面的表达：', words.map(materialLine).join('\n'))
   }
   lines.push(
     '',
     '要求：',
-    genre && !plan.story ? `- 请写成「${genre}」，交代具体背景、经过和结果。除对话外，用连贯段落，不加说话人标签。` :
-    '- 体裁从日本人在这个场景里真实会读到或说到的文本里选最自然的一种：对话、邮件、通知、会议记录、店内广播、日记、说明等。',
-    '- 标题写清具体任务，例如「把会议改到下午」。先确定谁在什么情况下要做什么，再让词汇在行动中发生联系。',
-    '- 难以放在同一段的表达可以另起一个相关片段。特殊用法要给出具体例句，并用日语说明适用对象、语气或容易混淆的用法。',
+    '- 先根据所收录的词义判断日本当地的具体情境：谁在什么地方、面向谁、要解决什么问题。标题简明体现用途，正文直接呈现成品。',
+    ...(task.trim() ? ['- 具体用途：' + task.trim()] : []),
+    ...(previous.length ? ['- 已有形式：' + previous.join('、') + '。更换使用目的和载体，练习同一表达在另一种场合的用法。'] : []),
+    plan.story ? '- 延续原文的体裁和对象。' : genre.trim() ? `- 请写成「${genre.trim()}」，遵循这种形式在日本的实际写法。` :
+      `- 根据任务选最自然的载体，可参考${formatsFor(scene.name).slice(0, 4).join('、')}，也可以采用任何其他合适的形式。仅在需要两人实际交谈时才写对话。`,
+    '- 依照日语母语者的阅读习惯安排信息。公告可用标题和条目，表格用逐行的字段和值，便条可以只有一句，特殊用法要有具体使用情境和语气区别。',
+    '- 只写完成任务必要的内容，不凑字数。短讯、记录、清单不必编故事或添加说话人。用词和敬语符合双方关系。',
     '- 每个表达都要放在日本人实际会这样说的语境里，语气、敬语程度和搭配符合真实使用；可以按语法变形（例如 見直す → 見直した）。',
     '- 「素材」是收录时准备的句子，可以直接用、改写或不用，以全文连贯自然为准。',
-    '- 全文要有前后连贯的一件事或一次对话，不是例句的罗列。',
     '- 某个表达放进这个场景实在不自然时，不要硬塞，写进 skipped 并用中文说明原因。',
     '- 不要编造真实存在的公司、人物、新闻事件、数字或统计；人名用常见的姓（田中、佐藤），公司用「弊社」「A社」之类。',
     '- 不要教材腔，不要为了凑词堆砌句子。',
-    `- 正文约 ${size} 字，用换行分段；对话每句单独一行，开头写说话人（例如「田中：」）。`,
+    '- genre 填写具体形式。body 用换行分隔段落或条目，保留表头和字段名。仅对话按说话人分行。',
     '- translation：和正文逐段对应的简体中文翻译，同样用换行分段。',
     '- uses：正文里用到的每个表达，text 原样抄写上面列出的表达，form 是它在正文里出现时的原样写法（必须能在正文里原样找到）。',
     '',
@@ -171,7 +173,7 @@ export function parseStoryReply(reply: string, sceneId: string, plan: StoryPlan,
     id: plan.story?.id ?? crypto.randomUUID(),
     sceneId,
     title: (data.title.trim() || plan.story?.title || '场景文章').slice(0, 100),
-    genre: data.genre.trim().slice(0, 40),
+    genre: (data.genre.trim() || plan.story?.genre || '').slice(0, 40),
     body,
     translation: data.translation.trim().slice(0, 10000),
     entryIds: handled.map(entry => entry.id),
