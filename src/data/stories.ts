@@ -29,14 +29,14 @@ export function findForm(body: string, entry: Pick<Entry, 'text' | 'reading'>, r
 }
 
 /** 一篇文章用上了哪些表达。表达被删掉的不算。 */
-export function coverage(story: Pick<Story, 'body' | 'entryIds' | 'uses' | 'skipped'>, entries: Map<string, Entry>) {
+export function coverage(story: Pick<Story, 'sceneId' | 'body' | 'entryIds' | 'uses' | 'skipped'>, entries: Map<string, Entry>) {
   const used = new Map<string, string>()
   const missing: Entry[] = []
   for (const id of story.entryIds) {
     const entry = entries.get(id)
-    if (!entry) continue
+    if (!entry || !entry.sceneIds.includes(story.sceneId)) continue
     const reported = story.uses.find(use => use.entryId === id)?.form ?? ''
-    const form = findForm(story.body, entry, reported)
+    const form = story.skipped.some(item => item.entryId === id) ? '' : findForm(story.body, entry, reported)
     if (form) used.set(id, form)
     else missing.push(entry)
   }
@@ -46,7 +46,8 @@ export function coverage(story: Pick<Story, 'body' | 'entryIds' | 'uses' | 'skip
 
 /** 场景里还没有写进任何文章的表达，按收录时间排列。 */
 export function pendingEntries(sceneEntries: Entry[], stories: Story[]) {
-  const covered = new Set(stories.flatMap(story => story.entryIds))
+  const byId = new Map(sceneEntries.map(entry => [entry.id, entry]))
+  const covered = new Set(stories.flatMap(story => [...coverage(story, byId).used.keys()]))
   return sceneEntries.filter(entry => !covered.has(entry.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
@@ -56,12 +57,12 @@ export type StoryPlan = { story?: Story; add: Entry[]; keep: Entry[] }
  * 下一步要做什么：最新一篇还有空位就改写它，把新表达加进去；
  * 没有文章或最新一篇满了就写新的一篇。
  */
-export function nextPlan(sceneEntries: Entry[], stories: Story[]): StoryPlan {
-  const pending = pendingEntries(sceneEntries, stories)
+export function nextPlan(sceneEntries: Entry[], stories: Story[], pending = pendingEntries(sceneEntries, stories)): StoryPlan {
   if (!pending.length) return { add: [], keep: [] }
   const latest = [...stories].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
   const byId = new Map(sceneEntries.map(entry => [entry.id, entry]))
-  if (latest && latest.entryIds.length < storyLimit) {
+  if (latest && !latest.genre.startsWith('自写 · ') && latest.entryIds.length < storyLimit
+      && coverage(latest, byId).used.size === latest.entryIds.length) {
     const keep = latest.entryIds.map(id => byId.get(id)).filter((entry): entry is Entry => Boolean(entry))
     return { story: latest, keep, add: pending.slice(0, storyLimit - latest.entryIds.length) }
   }
@@ -82,7 +83,7 @@ function materialLine(entry: Entry, index: number) {
 
 export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan: StoryPlan, entries: Map<string, Entry>, genre = '') {
   const words = [...plan.keep, ...plan.add]
-  const size = Math.min(1200, Math.max(300, words.length * 40))
+  const size = Math.min(1200, Math.max(100, words.length * 40))
   const lines = [
     '你是在日本生活和工作多年的日语母语编辑，熟悉日本人在职场、生活、学校等场合真实使用的日语。',
     `场景：${scene.group} · ${scene.name}${scene.note ? `（${scene.note}）` : ''}`,
@@ -111,6 +112,8 @@ export function storyPrompt(scene: Pick<Scene, 'name' | 'group' | 'note'>, plan:
     '要求：',
     genre && !plan.story ? `- 请写成「${genre}」，交代具体背景、经过和结果。除对话外，用连贯段落，不加说话人标签。` :
     '- 体裁从日本人在这个场景里真实会读到或说到的文本里选最自然的一种：对话、邮件、通知、会议记录、店内广播、日记、说明等。',
+    '- 标题写清具体任务，例如「把会议改到下午」。先确定谁在什么情况下要做什么，再让词汇在行动中发生联系。',
+    '- 难以放在同一段的表达可以另起一个相关片段。特殊用法要给出具体例句，并用日语说明适用对象、语气或容易混淆的用法。',
     '- 每个表达都要放在日本人实际会这样说的语境里，语气、敬语程度和搭配符合真实使用；可以按语法变形（例如 見直す → 見直した）。',
     '- 「素材」是收录时准备的句子，可以直接用、改写或不用，以全文连贯自然为准。',
     '- 全文要有前后连贯的一件事或一次对话，不是例句的罗列。',
@@ -151,9 +154,10 @@ export function parseStoryReply(reply: string, sceneId: string, plan: StoryPlan,
   }
   const body = data.body.trim().slice(0, 10000)
   const uses = pairs(data.uses, (entry, item) => ({ entryId: entry.id, form: item.form.trim().slice(0, 100) }))
-  // 只有核对过真的写进正文的，和 AI 说明了不适合的，才算处理过；其余的留到下次再加。
+  // 保存跳过的原因；覆盖率和下一轮计划只认正文中实际匹配的表达。
   const isUsed = (entry: Entry) => Boolean(findForm(body, entry, uses.find(use => use.entryId === entry.id)?.form))
-  if (!words.some(isUsed)) throw new Error('正文里没有找到这个场景收录的表达，请确认复制的是这次的回复。')
+  if (plan.keep.some(entry => !isUsed(entry))) throw new Error('改写遗漏了原有表达，原文已保留。请补齐后再保存。')
+  if (!plan.add.some(isUsed)) throw new Error('正文里没有找到这个场景收录的表达，请确认复制的是这次的回复。')
   const skipped = pairs(data.skipped, (entry, item) => ({ entryId: entry.id, reason: item.reason.trim().slice(0, 300) }))
     .filter(item => !isUsed(words.find(entry => entry.id === item.entryId)!))
   // 之前说明过不适合的，这次没有提到也保留。

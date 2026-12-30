@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sceneNames } from '../store'
 import SentenceWords from '../components/SentenceWords.vue'
 import MarkedText from '../components/MarkedText.vue'
 import { sizeClass } from '../text-size'
@@ -116,6 +117,13 @@ async function remove() {
       <EntryForm :key="formKey" :initial="initial" :editing-id="id" submit-label="保存修改" :busy="busy" @save="save" />
     </section>
 
+    <section v-if="entry.sceneIds.length && !editing" class="card" aria-label="场景记忆">
+      <h2>回到这个词的场景</h2>
+      <div class="chips">
+        <RouterLink v-for="item in sceneNames(entry.sceneIds)" :key="item.id" class="chip"
+          :to="{ path: '/read/' + item.id, query: { word: entry.id } }">{{ item.name }} · 记忆片段</RouterLink>
+      </div>
+    </section>
     <RelatedWords :entry="entry" />
 
     <section class="card" aria-labelledby="progress-title">

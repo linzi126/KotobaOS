@@ -45,12 +45,12 @@ const main = ref<HTMLElement>()
 const reopen = () => window.location.reload()
 const tabs: { to: string; label: string; icon: IconName; tone?: string }[] = [
   { to: '/', label: '场景', icon: 'map', tone: 'blue' },
-  { to: '/read?tab=featured', label: '读物', icon: 'book', tone: 'green' },
+  { to: '/read', label: '读物', icon: 'book', tone: 'green' },
   { to: '/add', label: '收录', icon: 'plus' },
   { to: '/review', label: '复习', icon: 'review', tone: 'coral' },
   { to: '/library', label: '词库', icon: 'library', tone: 'amber' },
 ]
-const owners: Record<string, string> = { scene: '/', drill: '/', dictation: '/review', read: '/read?tab=featured', scenes: '/', entry: '/library', jlpt: '/library', listen: '/library', inbox: '/settings' }
+const owners: Record<string, string> = { scene: '/', drill: '/', dictation: '/review', read: '/read', scenes: '/', entry: '/library', jlpt: '/library', listen: '/library', inbox: '/settings' }
 const owner = computed(() => {
   const first = route.path.split('/')[1] ?? ''
   return owners[first] ?? '/' + first

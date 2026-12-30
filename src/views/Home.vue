@@ -78,7 +78,7 @@ function hideMigration() {
   <nav class="tools" aria-label="练习工具">
     <ToolLink to="/dictation" icon="pen" label="听写" tone="coral" />
     <ToolLink to="/listen" icon="headphones" label="连续朗读" tone="amber" />
-    <ToolLink to="/read?tab=featured" icon="book" label="精选短文" tone="green" />
+    <ToolLink to="/read" icon="book" label="场景读物" tone="green" />
     <ToolLink to="/jlpt" icon="cap" label="JLPT 选词" tone="blue" />
   </nav>
 

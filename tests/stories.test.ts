@@ -1,5 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { readingGraph } from '../src/data/memories'
+import { gradeEntry } from '../src/data/review'
 import { exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore } from '../src/data/backup'
 import { KotobaDB } from '../src/data/db'
 import { addEntry } from '../src/data/entries'
@@ -39,7 +41,7 @@ describe('场景文章', () => {
     // 検討する 被说成用上了，但正文里没有。
     expect(story.entryIds).toEqual([words[0], words[1], words[2]].map(row => row.id))
     expect(story.skipped).toEqual([{ entryId: words[2].id, reason: '会议里不自然' }])
-    expect(pendingEntries(words, [story]).map(row => row.text)).toEqual(['検討する'])
+    expect(pendingEntries(words, [story]).map(row => row.text)).toEqual(['縁起物', '検討する'])
     const result = coverage(story, map(words))
     expect(result.used.size).toBe(2)
     const parts = highlight('田中：資料、見直しておきました。', result.used)
@@ -57,9 +59,7 @@ describe('场景文章', () => {
     expect(storyPrompt(scene, plan, map([first, second]))).toContain('資料を見る。')
     const next = parseStoryReply(reply({ title: '', body: '会議の資料を見る。' }), 's', plan, new Date('2026-12-02T00:00:00Z'))
     expect(next).toMatchObject({ id: story.id, title: 'A', createdAt: story.createdAt, entryIds: [first.id, second.id] })
-    // 改写时丢掉了原来的表达：重新变成待加入，不会悄悄消失。
-    const dropped = parseStoryReply(reply({ title: 'A', body: '会議がある。' }), 's', plan, now)
-    expect(pendingEntries([first, second], [dropped]).map(row => row.text)).toEqual(['資料'])
+    expect(() => parseStoryReply(reply({ title: 'A', body: '会議がある。' }), 's', plan, now)).toThrow('改写遗漏')
 
     const full = { ...story, entryIds: Array.from({ length: storyLimit }, (_, i) => 'x' + i) }
     expect(nextPlan([first], [full])).toEqual({ add: [first], keep: [] })
@@ -155,5 +155,52 @@ describe('场景文章', () => {
     expect(await upgraded.entries.toArray()).toEqual([entry])
     expect(await upgraded.stories.count()).toBe(0)
     await upgraded.delete()
+  })
+})
+
+describe('场景与词汇的双向关联', () => {
+  it('同词跨场景分别计算，跳过、改词、移出和无关原句均不计入', async () => {
+    const first = await saveScene({ name: '客户拜访', icon: '客', group: '职场' }, db)
+    const second = await saveScene({ name: '开业庆典', icon: '店', group: '职场' }, db)
+    const visit = await word('訪問', { sceneIds: [first.id, second.id] })
+    const gift = await word('手土産', { sceneIds: [first.id], example: '手土産を持って帰省した。' })
+    const rows = [visit, gift]
+    const story = parseStoryReply(reply({ title: 'ご挨拶', body: '取引先を訪問しました。',
+      skipped: [{ text: '手土産', reason: '另写' }] }), first.id, nextPlan(rows, []))
+    const graph = readingGraph(first, rows, [story])
+    expect(graph.byWord.get(visit.id)?.[0].lines[0].parts.find(part => part.entryId)?.entryId).toBe(visit.id)
+    expect(graph.missing).toEqual([gift])
+    expect(readingGraph(second, rows, [story]).missing).toEqual([visit])
+    expect(readingGraph(first, [{ ...visit, text: '出張' }], [story]).memories).toEqual([])
+    expect(readingGraph(first, [{ ...visit, sceneIds: [second.id] }], [story]).byWord.size).toBe(0)
+    expect(nextPlan(rows, [story])).toEqual({ add: [gift], keep: [] })
+  })
+
+  it('一条用法只关联能核对的场景句，多场景不擅自分配', async () => {
+    const scene = await saveScene({ name: '配货', icon: '配', group: '工作' }, db)
+    const entry = await word('梱包', { sceneIds: [scene.id], note: '场景句：商品を梱包しました。（已经打包了商品。）' })
+    expect(readingGraph(scene, [entry], []).byWord.get(entry.id)?.[0].lines[0].zh).toBe('已经打包了商品。')
+    expect(readingGraph(scene, [{ ...entry, sceneIds: [scene.id, 'other'] }], []).byWord.size).toBe(0)
+    expect(readingGraph(scene, [{ ...entry, text: '返品' }], []).byWord.size).toBe(0)
+  })
+
+  it('v2 备份只追加读物，恢复预览、合并及撤销均保留原词条、场景、历史和已有文章', async () => {
+    const scene = await saveScene({ name: '交付', group: '职场', icon: '交' }, db)
+    const entry = await word('納品', { sceneIds: [scene.id], meaning: '交货', example: '商品を納品します。', exampleMeaning: '交付商品。', note: '原备注' })
+    await gradeEntry(entry.id, 3, 'recognize', db, now)
+    const plan = nextPlan([entry], [])
+    await saveStory(parseStoryReply(reply({ title: '予定', body: '明日納品します。' }), scene.id, plan), db)
+    const before = await exportBackup(db)
+    const added = parseStoryReply(reply({ title: '確認', genre: '对话', body: '納品はいつですか。\n来週です。', uses: [{ text: '納品', form: '納品' }] }), scene.id, plan)
+    const copy = parseBackup(JSON.parse(JSON.stringify({ ...before, stories: [...before.stories, added] })))
+    const preview = await previewRestore(copy, db)
+    expect(preview.stories).toEqual({ add: 1, same: 1, older: 0, newer: 0 })
+    for (const name of ['scenes', 'entries', 'reviewLog'] as const) expect(preview[name]).toEqual({ add: 0, same: 1, older: 0, newer: 0 })
+    expect(await restoreBackup(copy, db)).toMatchObject({ added: 1, updated: 0 })
+    const after = await exportBackup(db)
+    expect(after).toMatchObject({ scenes: before.scenes, entries: before.entries, reviewLog: before.reviewLog })
+    expect(readingGraph(scene, after.entries, after.stories).byWord.get(entry.id)).toHaveLength(2)
+    await undoLastRestore(db)
+    expect(await exportBackup(db)).toEqual({ ...before, exportedAt: expect.any(String) })
   })
 })

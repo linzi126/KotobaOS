@@ -319,7 +319,7 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 /* —— 阅读：正文用明朝体，收录过的词只画下划线 —— */
 .reader-item + .reader-item { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.5rem; }
 .reader-word { margin: 0 0 .5rem; font-size: .9rem; color: var(--muted); }
-.reader-ja, .story-line, .essay p[lang] { font-size: 1.14rem; line-height: 1.95; overflow-wrap: anywhere; }
+.reader-ja, .story-line { font-size: 1.14rem; line-height: 1.95; overflow-wrap: anywhere; }
 .reader-ja, .story-line { margin: .5rem 0 0; }
 .reader-ja a, .story-line a { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .35em; }
 .reader-zh { margin: .1rem 0 0; color: var(--muted); font-size: .95rem; }
@@ -328,23 +328,6 @@ a.chip:hover, button.chip:hover:not(:disabled) { border-color: var(--accent); co
 .reading-tabs { display: flex; gap: .2rem; padding: .25rem; border-radius: 14px; background: var(--surface-3); }
 .reading-tabs a { flex: 1; color: var(--ink-2); padding: .4rem .8rem; border-radius: 11px; text-align: center; white-space: nowrap; font-size: .93rem; text-decoration: none; }
 .reading-tabs a.selected { background: var(--surface); color: var(--tone); font-weight: 700; }
-.bookshelf { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-.book-list { display: grid; }
-.book-list button { display: grid; justify-items: start; justify-content: start; text-align: left; padding: .8rem 1rem; gap: .1rem; background: transparent; line-height: 1.5; }
-.book-list button:hover:not(:disabled) { background: var(--surface-3); }
-.book-list small { color: var(--muted); }
-.book-list button[aria-pressed=true] { background: var(--tone-soft); font-weight: 600; }
-.book-picker { display: none; margin-bottom: 1rem; }
-.essay { padding: clamp(1.4rem, 4vw, 3rem); }
-.essay h2 { font-size: 1.45rem; line-height: 1.5; font-weight: 750; margin: .3rem 0 1.6rem; }
-.essay p[lang] { margin: 0; }
-.essay > div { margin-bottom: 1.4rem; }
-@media (max-width: 820px) {
-  .bookshelf { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .book-list { display: none; }
-  .book-picker { display: block; }
-}
-
 /* —— 场景标记：一个汉字 —— */
 .scene-mark { display: inline-grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: 14px; background: var(--tone-soft); color: var(--tone); font-size: 1.25rem; font-weight: 800; line-height: 1; overflow: hidden; }
 .scene-mark.lg { width: 3.6rem; height: 3.6rem; border-radius: 18px; font-size: 1.7rem; }
@@ -705,7 +688,7 @@ small.pre { display: block; margin-top: .2rem; }
   .target { font-size: 2.3rem; }
   .target.long { font-size: 1.25rem; }
   .ec-text h1 { font-size: 2rem; }
-  .reading-tools { flex-wrap: nowrap; }
+  .reading-tools { flex-wrap: wrap; }
   .reading-tabs { flex: 1; }
   .reading-tabs a { padding-inline: .3rem; font-size: .88rem; }
   .reading-tools > button { flex: none; padding-inline: .7rem; font-size: .88rem; }
