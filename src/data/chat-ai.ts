@@ -11,7 +11,7 @@ const text = z.preprocess(value => (typeof value === 'string' ? value : value ==
 const kinds = ['word', 'phrase', 'sentence'] as const
 
 const fillItem = z.object({
-  text,
+  text: z.string().trim().min(1).max(500),
   reading: text.default(''),
   meaning: text.default(''),
   kind: z.enum(kinds).optional().catch(undefined),
@@ -27,7 +27,7 @@ const fillItem = z.object({
 })
 export type ChatFill = z.infer<typeof fillItem>
 
-/** 收录确认卡用：一次最多 chatLimit 条。 */
+/** 收录预览卡用：一次最多 chatLimit 条。 */
 export function draftPrompt(items: { text: string; context?: string }[], sceneNames: string[]) {
   const lines = items.slice(0, chatLimit).map((item, index) => `${index + 1}. ${item.text}${item.context ? `（原句：${item.context}）` : ''}`)
   return [
@@ -141,7 +141,7 @@ export function mainExample(fill: ChatFill) {
   return { ja: first?.ja.trim() ?? '', zh: first?.zh.trim() ?? '' }
 }
 
-/** 把 AI 回复合进确认卡：你自己输入的中文意思保留；读音以本地词典为准（句子除外）；JLPT 等备注保留，新内容追加。 */
+/** 把 AI 回复合进预览卡：你自己输入的中文意思保留；读音以本地词典为准（句子除外）；JLPT 等备注保留，新内容追加。 */
 export function mergeFill(value: FormValue, fill: ChatFill, scenes: Scene[], keepMeaning: boolean): FormValue {
   const next: FormValue = { ...value, sceneIds: [...value.sceneIds] }
   const kind: EntryKind = fill.kind ?? value.kind

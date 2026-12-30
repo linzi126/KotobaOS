@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { guessScenes } from '../src/data/auto-scene'
 import { KotobaDB } from '../src/data/db'
-import { addEntry, collectDraft, emptyForm, parseBatch } from '../src/data/entries'
+import { addEntry, collectDrafts, undoCollection, emptyForm, parseBatch } from '../src/data/entries'
 import { canonical } from '../src/data/backup'
 import { prepareMany, prepareOne } from '../src/data/prepare'
 import { within } from '../src/data/within'
@@ -34,8 +34,8 @@ describe('自动整理（离线）', () => {
     expect(drafts).toEqual(['見直す', 'お疲れ様です', '取り急ぎ'])
 
     const draft = await prepareOne({ text: 'お疲れ様です', meaning: '' }, { scenes, fallbackScenes: [], source: '' })
-    const result = await collectDraft({ ...draft.value, sceneIds: ['scene-scene:colleague'], note: '同事之间' }, db)
-    expect(result.merged).toBe(true)
+    const [result] = await collectDrafts([{ ...draft.value, sceneIds: ['scene-scene:colleague'], note: '同事之间' }], db)
+    expect(result.status).toBe('updated')
     expect(await db.entries.count()).toBe(1)
     expect(await db.entries.get(existing.id)).toMatchObject({ meaning: '辛苦了', note: '同事之间', sceneIds: ['scene-scene:social', 'scene-scene:colleague'] })
   })
@@ -44,9 +44,29 @@ describe('自动整理（离线）', () => {
 describe('不重复、不卡住', () => {
   it('同一个词的两张确认卡连着确认，词库里只有一条', async () => {
     const value = { ...emptyForm(), text: '予約', meaning: '预约' }
-    const results = await Promise.all([collectDraft(value, db), collectDraft({ ...value, text: ' 予約 ', note: '第二张' }, db)])
-    expect(results.map(result => result.merged)).toEqual([false, true])
+    const results = await Promise.all([collectDrafts([value], db), collectDrafts([{ ...value, text: ' 予約 ', note: '第二张' }], db)])
+    expect(results.flat().map(result => result.status)).toEqual(['added', 'updated'])
     expect(await db.entries.toArray()).toMatchObject([{ text: '予約', note: '第二张' }])
+  })
+  it('重复收录无变化不改时间，不能把别的例句译文配给原句，批量可撤回', async () => {
+    const value = { ...emptyForm(), text: 'コーヒー', meaning: '咖啡', example: 'コーヒーを飲む。' }
+    const old = await addEntry(value, db)
+    const [unchanged] = await collectDrafts([{ ...value, text: ' こーひー ', example: 'コーヒーは苦い。', exampleMeaning: '咖啡很苦。' }], db)
+    expect(unchanged.status).toBe('existing')
+    expect(unchanged.entry).toEqual(old)
+    const results = await collectDrafts([{ ...value, note: '饮料' }, { ...emptyForm(), text: '紅茶' }], db)
+    expect(results.map(result => result.status)).toEqual(['updated', 'added'])
+    await undoCollection(results, db)
+    expect(await db.entries.toArray()).toMatchObject([{ id: old.id, note: '', card: old.card }])
+  })
+  it('批量收录一条失败时整批回滚，撤销不会覆盖后续编辑', async () => {
+    const value = { ...emptyForm(), text: '予約' }
+    await expect(collectDrafts([value, { ...value, text: 'あ'.repeat(501) }], db)).rejects.toThrow()
+    expect(await db.entries.count()).toBe(0)
+    const results = await collectDrafts([value], db)
+    await db.entries.update(results[0].entry.id, { meaning: '预约' })
+    await expect(undoCollection(results, db)).rejects.toThrow('无法撤销')
+    expect(await db.entries.count()).toBe(1)
   })
   it('等不到结果时用备用值，不会一直等', async () => {
     let late = false

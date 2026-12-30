@@ -5,7 +5,6 @@ import type { Entry, Scene } from '../data/schema'
 import type { ReadingGraph } from '../data/memories'
 import { speechLine } from '../data/reading-context'
 import SpeakButton from './SpeakButton.vue'
-import MemoryNote from './MemoryNote.vue'
 
 const props = defineProps<{ scene: Scene; words: Entry[]; graph: ReadingGraph; showChinese: boolean }>()
 const route = useRoute()
@@ -13,7 +12,6 @@ const router = useRouter()
 const base = computed(() => '/read/' + props.scene.id)
 const focus = computed(() => props.words.find(word => word.id === route.query.word))
 const gaps = ref(false)
-const writing = ref(false)
 const search = ref('')
 const limit = ref(12)
 const wordLimit = ref(16)
@@ -29,11 +27,6 @@ watch([search, gaps], () => { wordLimit.value = 16 })
 watch(focus, () => { limit.value = 12 })
 function select(word?: Entry) {
   void router.replace({ path: base.value, query: { word: word?.id } })
-}
-function saved() {
-  writing.value = false
-  gaps.value = false
-  search.value = ''
 }
 </script>
 
@@ -59,14 +52,12 @@ function saved() {
       <span>{{ focus.reading }} {{ showChinese ? focus.meaning : '' }}</span>
       <button class="link" @click="select()">清除选择</button>
     </div>
-    <div class="actions">
-      <button class="ghost small" :aria-expanded="writing" @click="writing = !writing">{{ writing ? '收起原文' : '自己写片段' }}</button>
-      <RouterLink v-if="targets.length && (!focus || !visible.length)" class="button primary small" :to="writeLink">为 {{ targets.length }} 条待补词写读物</RouterLink>
+    <div v-if="focus || targets.length" class="actions">
+      <RouterLink v-if="targets.length && (!focus || !visible.length)" class="button primary small" :to="writeLink">交给 AI 补齐 {{ targets.length }} 条表达</RouterLink>
       <RouterLink v-else-if="focus && visible.length" class="button primary small"
         :to="{ path: base, query: { tab: 'story', again: '1', word: focus.id } }">换个场合再练</RouterLink>
     </div>
   </section>
-  <MemoryNote v-if="writing" :scene="scene" :words="words" :focus="focus" @saved="saved" />
   <template v-if="visible.length">
     <h2 class="count">{{ focus ? '含「' + focus.text + '」的片段' : '记忆片段' }} · {{ visible.length }}</h2>
     <article v-for="memory in visible.slice(0, limit)" :key="memory.id" class="card memory" :aria-label="memory.title">

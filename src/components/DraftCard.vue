@@ -8,13 +8,13 @@ import { sceneNames } from '../store'
 import SpeakButton from './SpeakButton.vue'
 
 const props = defineProps<{ draft: Draft; duplicate?: Pick<Entry, 'text' | 'meaning'>; busy?: boolean }>()
-defineEmits<{ confirm: []; edit: []; skip: [] }>()
+defineEmits<{ collect: []; edit: []; skip: [] }>()
 const value = computed(() => props.draft.value)
 const scenes = computed(() => sceneNames(value.value.sceneIds))
 </script>
 
 <template>
-  <article class="card draft" :aria-label="'待确认：' + value.text">
+  <article class="card draft" :aria-label="'预览：' + value.text">
     <div class="draft-head">
       <div class="grow">
         <p v-if="value.reading && value.reading !== value.text" class="reading" lang="ja">{{ value.reading }}</p>
@@ -31,10 +31,10 @@ const scenes = computed(() => sceneNames(value.value.sceneIds))
     </div>
     <p v-if="value.example" class="draft-example" lang="ja">{{ value.example }}<br v-if="value.exampleMeaning"><span class="muted">{{ value.exampleMeaning }}</span></p>
     <p v-if="value.note" class="hint note-text">{{ value.note }}</p>
-    <p v-if="duplicate" class="notice small">词库里已有「{{ duplicate.text }}」<template v-if="duplicate.meaning">（{{ duplicate.meaning }}）</template>，确认后只补上场景和空着的内容。</p>
+    <p v-if="duplicate" class="notice small">词库里已有「{{ duplicate.text }}」<template v-if="duplicate.meaning">（{{ duplicate.meaning }}）</template>，仅补充场景和空白项。</p>
     <p v-if="draft.message" class="hint" role="status">{{ draft.message }}</p>
     <div class="actions">
-      <button type="button" class="primary" :disabled="busy" @click="$emit('confirm')">{{ duplicate ? '合并' : '确认收录' }}</button>
+      <button type="button" class="primary" :disabled="busy" @click="$emit('collect')">{{ duplicate ? '补充已有词条' : '收录' }}</button>
       <button type="button" class="ghost" :disabled="busy" @click="$emit('edit')">修改</button>
       <button type="button" class="ghost" :disabled="busy" @click="$emit('skip')">跳过</button>
     </div>

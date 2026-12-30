@@ -13,7 +13,7 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 | `src/data/prepare.ts`、`auto-scene.ts` | 自动整理：推测类型、场景、读音，查重，查词典 |
 | `src/data/lookup.ts` | 离线查词索引、模糊查询与中文反查、日语解释、相关词 |
 | `src/data/breakdown.ts` | 把句子拆成词库里的词 |
-| `src/quick-add.ts` | 自动整理的输入和待确认卡片：放在页面之外，离开或刷新不丢失、不重复 |
+| `src/quick-add.ts` | 自动整理的输入和预览卡片：放在页面之外，离开或刷新不丢失、不重复 |
 | `src/data/jlpt-deck.ts`、`jlpt.ts` | JLPT 词库加载、查询、加入学习与撤销；离线中文词典查询 |
 | `src/data/dictionary.ts`、`morphology.ts`、`reading.ts` | JMdict 分桶查询、Kuromoji Worker、读音推测 |
 | `src/data/speech.ts` | 系统语音与 Google 在线朗读 |
@@ -23,7 +23,7 @@ Vue 3 + TypeScript（strict）+ Vite。路由使用 vue-router 的哈希路由�
 | `src/data/settings.ts` | 偏好（IndexedDB）；启动时清除旧版保存的 API Key |
 | `src/store.ts` | 用 liveQuery 订阅 entries 和 scenes，供各页面共享 |
 | `src/views/` | 页面：场景地图、收录、复习、词库、JLPT 词库、场景、演练、条目、设置、旧版收件箱 |
-| `src/components/` | 收录表单、确认卡、场景选择、朗读按钮、掌握度条等 |
+| `src/components/` | 收录表单、预览卡、场景选择、朗读按钮、掌握度条等 |
 
 ## 数据流
 

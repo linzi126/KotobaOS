@@ -1,8 +1,8 @@
 // 自动整理：只输入日语，离线推测读音、类型、场景，并从 JLPT 词典带出中文意思和例句。
-// 结果只是草稿，用户确认后才写入词库。词典查不到的，可以复制提示词交给 AI 聊天补全（见 chat-ai.ts）。
+// 整理结果可直接收录或单独预览。词典查不到的，可以复制提示词交给 AI 聊天补全（见 chat-ai.ts）。
 import { guessScenes } from './auto-scene'
 import { lookupJlpt } from './jlpt'
-import { definitionNote, lookupWord, zhMeaning } from './lookup'
+import { definitionNote, lookupWord, zhMeaning, type LookupDetail } from './lookup'
 import { appendLines, cleanText, emptyForm, guessKind, type FormValue } from './entries'
 import { suggestReading } from './reading'
 import type { Scene } from './schema'
@@ -22,12 +22,28 @@ export type PrepareOptions = { scenes: Scene[]; fallbackScenes: string[]; source
 /** 词典没有回应时最多等多久；同一批里等过一次之后，后面的少等一些。 */
 export const lookupLimit = { first: 8000, later: 1500 }
 
-export async function prepareOne(line: { text: string; meaning: string }, options: PrepareOptions, wait = { limit: lookupLimit.first }): Promise<Draft> {
-  const text = cleanText(line.text)
-  const value: FormValue = { ...emptyForm([], options.source), text, meaning: line.meaning, kind: guessKind(text) }
+export function initialValue(text: string, options: PrepareOptions): FormValue {
   const ids = new Set(options.scenes.map(scene => scene.id))
   const guessed = guessScenes(text, ids)
-  value.sceneIds = guessed.length ? guessed : options.fallbackScenes.filter(id => ids.has(id))
+  const sceneIds = guessed.length ? guessed : options.fallbackScenes.filter(id => ids.has(id))
+  return { ...emptyForm(sceneIds, options.source), text, kind: guessKind(text) }
+}
+
+/** 详情页已经完成查询，直接采用所选读音和释义，避免启动第二次分词。 */
+export function fromLookup(detail: LookupDetail, options: PrepareOptions): FormValue {
+  const example = detail.examples[0]
+  return {
+    ...initialValue(detail.word, options),
+    reading: detail.reading, meaning: detail.meaning,
+    note: appendLines(detail.note, definitionNote(detail.definitions)).slice(0, 2000),
+    example: example?.ja ?? '', exampleMeaning: example?.zh ?? '',
+  }
+}
+
+export async function prepareOne(line: { text: string; meaning: string }, options: PrepareOptions, wait = { limit: lookupLimit.first }): Promise<Draft> {
+  const text = cleanText(line.text)
+  const value = initialValue(text, options)
+  value.meaning = line.meaning
 
   let slow = false
   const late = () => { slow = true; wait.limit = lookupLimit.later }

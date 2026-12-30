@@ -84,12 +84,13 @@ function submit() {
 
 // AI 聊天补全：复制这条的提示词，粘贴回复后只填空白项，不覆盖你已经写的内容。
 const chatPrompt = computed(() => draftPrompt([{ text: form.text.trim(), context: form.example.trim() }], scenes.value.map(scene => scene.name)))
-function applyChat(reply: string, done: () => void) {
+function applyChat(reply: string, done: () => void, collect = false) {
   aiMessage.value = ''
   try {
-    const { items } = parseDraftReply(reply)
+    const { items, invalid } = parseDraftReply(reply)
+    if (invalid) throw new Error('回复格式有误，请修正后重试。')
     const find = matchByText(items)
-    const result = find(form.text) ?? (form.reading ? find(form.reading) : undefined) ?? (items.length === 1 ? items[0] : undefined)
+    const result = find(form.text) ?? (form.reading ? find(form.reading) : undefined)
     if (!result) { aiMessage.value = '回复里的日语和这条对不上，请确认复制的是这条的回复。'; return }
     if (!form.sceneIds.length) form.sceneIds = scenes.value.filter(scene => result.scenes.includes(scene.name)).map(scene => scene.id).slice(0, 2)
     if (!form.reading && result.reading) { form.reading = result.reading; touched.reading = true }
@@ -100,9 +101,10 @@ function applyChat(reply: string, done: () => void) {
     else if (!form.exampleMeaning && form.example === example.ja) form.exampleMeaning = example.zh
     form.note = appendLines(form.note, fillNote(result, form.example)).slice(0, 2000)
     if (form.example || form.note) more.value = true
-    aiMessage.value = '已补全空白项，请核对后保存。'
+    aiMessage.value = collect ? '' : '已填入表单，尚未保存。'
     chatOpen.value = false
     done()
+    if (collect) submit()
   } catch (error) {
     aiMessage.value = error instanceof Error ? error.message : '无法读取回复。'
   }
@@ -134,7 +136,7 @@ function setKind(kind: EntryKind) { form.kind = kind; touched.kind = true }
     <div v-if="duplicates.length" class="notice" role="status">
       词库里已有：
       <RouterLink v-for="entry in duplicates" :key="entry.id" :to="'/entry/' + entry.id">{{ entry.text }}<template v-if="entry.meaning">（{{ entry.meaning }}）</template></RouterLink>
-      <span class="muted">保存会另存一条。</span>
+      <span class="muted">{{ editingId ? '请注意同名表达。' : '只补充场景和空白项，不会重复新增。' }}</span>
     </div>
 
     <div class="kind-row" role="group" aria-label="类型">
@@ -160,7 +162,8 @@ function setKind(kind: EntryKind) { form.kind = kind; touched.kind = true }
       <span class="hint">复制提示词给 AI 聊天，再把回复粘贴回来，只填空白项。</span>
     </div>
     <ChatAiPanel v-if="chatOpen && form.text.trim()" compact :prompt="chatPrompt" :count="1" storage-key="kotoba-chat-form-reply"
-      apply-label="填入表单" @apply="applyChat" />
+      :busy="busy" :apply-label="editingId ? '填入表单' : '收录 AI 结果'" :preview-label="editingId ? undefined : '填入表单'"
+      @apply="(reply, done) => applyChat(reply, done, !editingId)" @preview="applyChat" />
     <p v-if="aiMessage" class="hint" role="status">{{ aiMessage }}</p>
 
     <fieldset class="field">

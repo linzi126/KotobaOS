@@ -507,7 +507,7 @@ mark { padding: .05em .12em; border-radius: 5px; background: color-mix(in srgb, 
 .player-options { max-width: 44rem; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3rem 1.1rem; }
 .player-options select { width: auto; min-height: 2.5rem; }
 
-/* —— 收录确认卡 —— */
+/* —— 收录预览卡 —— */
 .draft-head { display: flex; align-items: flex-start; gap: .2rem; }
 .draft-text { font-size: 1.6rem; font-weight: 750; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
 .draft-text.long { font-size: 1.2rem; }

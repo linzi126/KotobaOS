@@ -62,7 +62,7 @@ export const reviewSchema = z.strictObject({
   createdAt: date,
 })
 
-/** 场景文章：把一个场景里收录的表达写进一篇日本人在这个场景真实会读到或说到的文章。由用户自写或借助 AI 聊天生成。 */
+/** 场景文章：把一个场景里收录的表达写进一篇日本人在这个场景真实会读到或说到的文章。通过 AI 任务生成。 */
 export const storyLimit = 30
 export const storySchema = z.strictObject({
   id,

@@ -6,8 +6,8 @@ import { within } from '../data/within'
 import { entries } from '../store'
 import SpeakButton from './SpeakButton.vue'
 
-// 收录页的离线词典：输入时模糊查询，点开看中文意思、日语解释、例句和相关词，一键加入确认卡。
-const props = defineProps<{ query: string }>()
+// 收录页的离线词典：输入时模糊查询，点开看中文意思、日语解释、例句和相关词，直接收录。
+const props = defineProps<{ query: string; busy?: boolean }>()
 const emit = defineEmits<{ add: [detail: LookupDetail] }>()
 
 const hits = ref<Hit[]>([])
@@ -124,7 +124,7 @@ function add() {
         <section class="sheet-block">
           <h3>中文意思<span v-if="open.meaningSource" class="source">{{ open.meaningSource }}</span></h3>
           <p v-if="open.meaning">{{ open.meaning }}<small v-if="!open.meaningChecked" class="muted">（自动匹配，仅供参考）</small></p>
-          <p v-else class="muted">本地词典没有中文意思。加入确认卡后，可以用 AI 聊天补全。</p>
+          <p v-else class="muted">本地词典没有中文意思。收录后可在设置里批量补中文。</p>
           <template v-if="otherZh.length">
             <h4>中文维基词典</h4>
             <ol class="defs"><li v-for="item in otherZh" :key="item">{{ item }}</li></ol>
@@ -150,7 +150,7 @@ function add() {
         </section>
 
         <div class="actions">
-          <button type="button" class="primary" @click="add">{{ isCollected(open.word) ? '再加入确认卡（会合并）' : '＋ 加入确认卡' }}</button>
+          <button type="button" class="primary" :disabled="busy" @click="add">{{ isCollected(open.word) ? '已收录 · 补充空白项' : '直接收录' }}</button>
           <button type="button" class="ghost" @click="close">关闭</button>
         </div>
         <p class="muted small credit">数据：JLPT 词库（CC BY-NC 4.0）、LDream 词典、维基词典（CC BY-SA 4.0）、日本語 WordNet、JMdict（EDRDG）。</p>

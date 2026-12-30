@@ -45,10 +45,13 @@ export function coverage(story: Pick<Story, 'sceneId' | 'body' | 'entryIds' | 'u
   return { used, missing, total: used.size + missing.length, reasons }
 }
 
+// 旧备份的个人原文仍可在管理页阅读，但不参加 AI 覆盖统计，也不作为续写素材。
+export const isManagedStory = (story: Pick<Story, 'genre'>) => !story.genre.trim().startsWith('自写 · ')
+
 /** 场景里还没有写进任何文章的表达，按收录时间排列。 */
 export function pendingEntries(sceneEntries: Entry[], stories: Story[]) {
   const byId = new Map(sceneEntries.map(entry => [entry.id, entry]))
-  const covered = new Set(stories.flatMap(story => [...coverage(story, byId).used.keys()]))
+  const covered = new Set(stories.filter(isManagedStory).flatMap(story => [...coverage(story, byId).used.keys()]))
   return sceneEntries.filter(entry => !covered.has(entry.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 }
 
@@ -60,9 +63,9 @@ export type StoryPlan = { story?: Story; add: Entry[]; keep: Entry[] }
  */
 export function nextPlan(sceneEntries: Entry[], stories: Story[], pending = pendingEntries(sceneEntries, stories)): StoryPlan {
   if (!pending.length) return { add: [], keep: [] }
-  const latest = [...stories].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
+  const latest = stories.filter(isManagedStory).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)
   const byId = new Map(sceneEntries.map(entry => [entry.id, entry]))
-  if (latest && !latest.genre.startsWith('自写 · ') && latest.entryIds.length < storyLimit
+  if (latest && latest.entryIds.length < storyLimit
       && coverage(latest, byId).used.size === latest.entryIds.length) {
     const keep = latest.entryIds.map(id => byId.get(id)).filter((entry): entry is Entry => Boolean(entry))
     return { story: latest, keep, add: pending.slice(0, storyLimit - latest.entryIds.length) }
@@ -139,6 +142,7 @@ export function parseStoryReply(reply: string, sceneId: string, plan: StoryPlan,
   const parsed = replySchema.safeParse(extractJson(reply))
   if (!parsed.success) throw new Error('回复格式不对：需要 title、body 等字段。')
   const data = parsed.data
+  if (!isManagedStory(data)) throw new Error('请在 genre 中填写实际读物形式。')
   if (!data.body.trim()) throw new Error('回复里没有正文（body）。')
   const words = [...plan.keep, ...plan.add]
   const find = (value: string) => {

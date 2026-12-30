@@ -59,7 +59,7 @@ export async function findSame(text: string, database = db) {
   if (candidates.length) return candidates
   // 平假名与片假名写法不同时仍视为同一表达。
   const key = normalized(value)
-  return database.entries.filter(entry => normalized(entry.text) === key).limit(5).toArray()
+  return database.entries.filter(entry => normalized(cleanText(entry.text)) === key).limit(5).toArray()
 }
 
 export async function addEntry(input: EntryInput, database = db, now = new Date()) {
@@ -116,32 +116,58 @@ export function parseBatch(raw: string) {
   return items
 }
 
-/** 确认收录：词库里已有同一表达时，只补上新场景和空着的内容，不重复添加。 */
-export async function confirmDraft(value: FormValue, duplicateId?: string, database = db, now = new Date()) {
-  if (!duplicateId) return { entry: await addEntry(value, database, now), merged: false }
+export type CollectionResult = { entry: Entry; previous?: Entry; status: 'added' | 'updated' | 'existing' }
+
+/** 查重和写入共用同一事务，手动、词典、AI 和预览都走这里。 */
+export async function collectDrafts(values: FormValue[], database = db, now = new Date()) {
   return database.transaction('rw', database.entries, async () => {
-    const existing = await database.entries.get(duplicateId)
-    if (!existing) return { entry: await addEntry(value, database, now), merged: false }
-    const entry = entrySchema.parse({
-      ...existing,
-      sceneIds: [...new Set([...existing.sceneIds, ...value.sceneIds])],
-      reading: existing.reading || value.reading.trim(),
-      meaning: existing.meaning && !existing.meaning.startsWith('（英）') ? existing.meaning : value.meaning.trim() || existing.meaning,
-      example: existing.example || value.example.trim(),
-      exampleMeaning: existing.exampleMeaning || value.exampleMeaning.trim(),
-      note: existing.note || value.note.trim(),
-      updatedAt: now.toISOString(),
-    })
-    await database.entries.put(entry)
-    return { entry, merged: true }
+    const results: CollectionResult[] = []
+    const seen = new Set<string>()
+    for (const value of values) {
+      const key = normalized(cleanText(value.text))
+      if (seen.has(key)) continue
+      seen.add(key)
+      const [existing] = await findSame(value.text, database)
+      if (!existing) {
+        results.push({ entry: await addEntry(value, database, now), status: 'added' })
+        continue
+      }
+      const example = value.example.trim()
+      const entry = entrySchema.parse({
+        ...existing,
+        sceneIds: [...new Set([...existing.sceneIds, ...value.sceneIds])],
+        reading: existing.reading || value.reading.trim(),
+        meaning: needsMeaning(existing) ? value.meaning.trim() || existing.meaning : existing.meaning,
+        example: existing.example || example,
+        exampleMeaning: existing.exampleMeaning || (existing.example && existing.example !== example ? '' : value.exampleMeaning.trim()),
+        note: existing.note || value.note.trim(),
+        source: existing.source || value.source.trim(),
+      })
+      const changed = entry.sceneIds.length !== existing.sceneIds.length ||
+        (['reading', 'meaning', 'example', 'exampleMeaning', 'note', 'source'] as const).some(field => entry[field] !== existing[field])
+      if (changed) {
+        entry.updatedAt = now.toISOString()
+        await database.entries.put(entry)
+      }
+      results.push({ entry, previous: existing, status: changed ? 'updated' : 'existing' })
+    }
+    return results
   })
 }
 
-/** 收录一张确认卡。保存的那一刻再查一次词库，同一个词不会存成两条。 */
-export async function collectDraft(value: FormValue, database = db, now = new Date()) {
-  return database.transaction('rw', database.entries, async () => {
-    const [same] = await findSame(value.text, database)
-    return confirmDraft(value, same?.id, database, now)
+/** 只撤回本次写入。已有后续修改、复习或读物关联时不删除新词。 */
+export async function undoCollection(results: CollectionResult[], database = db) {
+  return database.transaction('rw', [database.entries, database.reviewLog, database.stories], async () => {
+    const changed = results.filter(item => item.status !== 'existing')
+    const added = new Set(changed.filter(item => item.status === 'added').map(item => item.entry.id))
+    const linked = added.size && (await database.reviewLog.where('entryId').anyOf([...added]).count()
+      || await database.stories.filter(story => story.entryIds.some(id => added.has(id))).count())
+    const current = await database.entries.bulkGet(changed.map(item => item.entry.id))
+    if (linked || changed.some(({ entry }, i) => JSON.stringify(current[i]) !== JSON.stringify(entry))) {
+      throw new Error('词条已被修改、复习或用于读物，无法撤销本次收录。')
+    }
+    await database.entries.bulkDelete([...added])
+    await database.entries.bulkPut(changed.flatMap(({ previous }) => previous ? [{ ...previous, updatedAt: new Date().toISOString() }] : []))
   })
 }
 

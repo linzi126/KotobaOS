@@ -1,6 +1,6 @@
-// 自动整理的输入和待确认卡片。放在页面之外：整理到一半离开收录页或刷新，也不会丢、不会重复。
-import { ref, watch } from 'vue'
-import { parseBatch, sameText } from './data/entries'
+// 自动整理的输入和预览卡片。放在页面之外：整理到一半离开收录页或刷新，也不会丢、不会重复。
+import { ref, shallowRef, watch } from 'vue'
+import { parseBatch, sameText, type CollectionResult } from './data/entries'
 import { prepareMany, type Draft, type PrepareOptions } from './data/prepare'
 import { holdReload } from './pwa'
 
@@ -22,13 +22,17 @@ export const raw = ref<string>(read(inputKey, ''))
 export const drafts = ref<Draft[]>(uniqueDrafts(read<Draft[]>(draftsKey, [])))
 export const preparing = ref(false)
 export const progress = ref({ done: 0, total: 0 })
-watch(raw, value => write(inputKey, value))
-watch(drafts, value => write(draftsKey, value), { deep: true, immediate: true })
+export const busy = ref(false)
+export const receipt = shallowRef<CollectionResult[]>([])
+export const notice = ref('')
+export const message = ref('')
+watch(raw, value => write(inputKey, value), { flush: 'sync' })
+watch(drafts, value => write(draftsKey, value), { deep: true, immediate: true, flush: 'sync' })
 // 整理途中不自动刷新页面。
-watch(preparing, value => { holdReload.value = value })
+watch([preparing, busy], ([working, saving]) => { holdReload.value = working || saving })
 
 export const waiting = (text: string) => drafts.value.some(draft => sameText(draft.value.text, text))
-/** 加一张确认卡；已经有同一个词时不加，返回 false。 */
+/** 加一张预览卡；已经有同一个词时不加，返回 false。 */
 export function addDraft(draft: Draft, at = drafts.value.length) {
   if (waiting(draft.value.text)) return false
   drafts.value = [...drafts.value.slice(0, at), draft, ...drafts.value.slice(at)]
@@ -36,7 +40,7 @@ export function addDraft(draft: Draft, at = drafts.value.length) {
 }
 export function removeDraft(key: string) { drafts.value = drafts.value.filter(draft => draft.key !== key) }
 
-/** 整理输入框里的内容，返回已经在待确认里、没有重复添加的词。失败时没整理完的行留在输入框。 */
+/** 整理输入框里的内容，返回已经在预览里、没有重复添加的词。失败时没整理完的行留在输入框。 */
 export async function organize(options: PrepareOptions): Promise<string[]> {
   if (preparing.value) return []
   const lines = parseBatch(raw.value)

@@ -3,13 +3,13 @@ import { ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 // 复制提示词到 AI 聊天，再把回复粘贴回来。回复先存到本机，刷新也不会丢。
-const props = defineProps<{ prompt: string; count: number; storageKey: string; applyLabel?: string; busy?: boolean; compact?: boolean }>()
-const emit = defineEmits<{ apply: [reply: string, done: () => void] }>()
+const props = defineProps<{ prompt: string; count: number; storageKey: string; applyLabel?: string; previewLabel?: string; busy?: boolean; compact?: boolean }>()
+const emit = defineEmits<{ preview: [reply: string, done: () => void]; apply: [reply: string, done: () => void] }>()
 
 const reply = ref(read())
 const copied = ref('')
 const showPrompt = ref(false)
-watch(reply, value => { try { localStorage.setItem(props.storageKey, value) } catch { /* 只在本页有效 */ } })
+watch(reply, value => { try { localStorage.setItem(props.storageKey, value) } catch { /* 只在本页有效 */ } }, { flush: 'sync' })
 function read() { try { return localStorage.getItem(props.storageKey) ?? '' } catch { return '' } }
 
 async function copy() {
@@ -27,13 +27,16 @@ async function pasteReply() {
     const text = await navigator.clipboard.readText()
     if (!text.trim()) { copied.value = '剪贴板是空的。请先在 AI 聊天里复制它的整段回复。'; return }
     reply.value = text
-    copied.value = '已粘贴 AI 的回复（替换了框里原有内容），确认无误后点「' + (props.applyLabel ?? '填入') + '」。'
+    copied.value = '已粘贴 AI 的回复（替换了框里原有内容），点击「' + (props.applyLabel ?? '填入') + '」。'
   } catch {
     copied.value = '浏览器不允许读取剪贴板，请在回复框里长按后选“粘贴”。'
   }
 }
-function apply() {
-  emit('apply', reply.value, () => { reply.value = '' })
+function apply(preview: boolean) {
+  if (props.busy || !reply.value.trim()) return
+  const done = () => { reply.value = ''; copied.value = '' }
+  if (preview) emit('preview', reply.value, done)
+  else emit('apply', reply.value, done)
 }
 </script>
 
@@ -50,9 +53,10 @@ function apply() {
         <button type="button" class="ghost" :disabled="busy" @click="pasteReply"><AppIcon name="paste" />粘贴 AI 回复（替换）</button>
         <label class="field">
           <span class="label">把 AI 的回复粘贴到这里</span>
-          <textarea v-model="reply" rows="3" spellcheck="false" autocomplete="off" placeholder='```json {"items":[…]} ```'></textarea>
+          <textarea v-model="reply" :disabled="busy" rows="3" spellcheck="false" autocomplete="off" placeholder='```json {"items":[…]} ```'></textarea>
         </label>
-        <button type="button" class="primary" :disabled="busy || !reply.trim()" @click="apply">{{ applyLabel ?? '填入' }}</button>
+        <button type="button" class="primary" :disabled="busy || !reply.trim()" @click="apply(false)">{{ applyLabel ?? '填入' }}</button>
+        <button v-if="previewLabel" type="button" class="ghost" :disabled="busy || !reply.trim()" @click="apply(true)">{{ previewLabel }}</button>
       </li>
     </ol>
     <p v-if="copied" class="hint" role="status">{{ copied }}</p>

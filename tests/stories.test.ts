@@ -177,12 +177,15 @@ describe('场景与词汇的双向关联', () => {
     expect(nextPlan(rows, [story])).toEqual({ add: [gift], keep: [] })
   })
 
-  it('一条用法只关联能核对的场景句，多场景不擅自分配', async () => {
+  it('场景句和旧个人原文不代替 AI 读物，也不参与续写', async () => {
     const scene = await saveScene({ name: '配货', icon: '配', group: '工作' }, db)
     const entry = await word('梱包', { sceneIds: [scene.id], note: '场景句：商品を梱包しました。（已经打包了商品。）' })
-    expect(readingGraph(scene, [entry], []).byWord.get(entry.id)?.[0].lines[0].zh).toBe('已经打包了商品。')
-    expect(readingGraph(scene, [{ ...entry, sceneIds: [scene.id, 'other'] }], []).byWord.size).toBe(0)
-    expect(readingGraph(scene, [{ ...entry, text: '返品' }], []).byWord.size).toBe(0)
+    expect(readingGraph(scene, [entry], []).missing).toEqual([entry])
+    const story = parseStoryReply(reply({ title: '配達', body: '商品を梱包しました。' }), scene.id, nextPlan([entry], []))
+    const old = { ...story, genre: '自写 · 原文' }
+    expect(readingGraph(scene, [entry], [old]).missing).toEqual([entry])
+    expect(nextPlan([entry], [old])).toEqual({ keep: [], add: [entry] })
+    expect(readingGraph(scene, [entry], [story]).missing).toEqual([])
   })
 
   it('v2 备份只追加读物，恢复预览、合并及撤销均保留原词条、场景、历史和已有文章', async () => {

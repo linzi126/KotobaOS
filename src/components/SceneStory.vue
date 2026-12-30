@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Entry, Scene } from '../data/schema'
-import { coverage, deleteStory, highlight, nextPlan, parseStoryReply, pendingEntries, saveStory, storyPrompt, undoStory } from '../data/stories'
+import { coverage, deleteStory, highlight, isManagedStory, nextPlan, parseStoryReply, pendingEntries, saveStory, storyPrompt, undoStory } from '../data/stories'
 import { formatsFor, speechLine } from '../data/reading-context'
 import { stories } from '../store'
 import ChatAiPanel from './ChatAiPanel.vue'
@@ -45,6 +45,7 @@ const shown = computed(() => [...own.value].sort((a, b) => b.createdAt.localeCom
 }))
 
 async function run(task: () => Promise<string>, undoable: boolean) {
+  if (busy.value) return
   busy.value = true
   failed.value = false
   try { message.value = await task(); canUndo.value = undoable }
@@ -56,6 +57,7 @@ function apply(reply: string, done: () => void) {
     const current = plan.value
     const story = parseStoryReply(reply, props.scene.id, current)
     if (!story.genre && genre.value.trim()) story.genre = genre.value.trim()
+    if (!isManagedStory(story)) throw new Error('请填写实际读物形式。')
     await saveStory(story)
     finished.value = props.previous.length > 0
     extend.value = false
@@ -74,9 +76,9 @@ function undo() { finished.value = false; void run(async () => await undoStory()
 <template>
   <p v-if="message" class="notice" :class="{ error: failed }" :role="failed ? 'alert' : 'status'">{{ message }} <button v-if="canUndo && !failed" type="button" class="link" :disabled="busy" @click="undo">撤销</button></p>
 
-  <section v-if="plan.add.length && !finished" class="card" aria-label="写文章">
+  <section v-if="plan.add.length && !finished" class="card" aria-label="AI 读物任务">
     <h2 v-if="previous.length">换个场合再练</h2>
-    <h2 v-else>为 {{ pending.length }} 条待补表达写读物</h2>
+    <h2 v-else>AI 待补 · {{ pending.length }} 条表达</h2>
     <p v-if="previous.length" class="hint">已有{{ previous.join('、') }}。这次另写一篇，保留原文。</p>
     <p lang="ja">{{ plan.add.map(entry => entry.text).join('、') }}</p>
     <p v-if="pending.length > plan.add.length" class="hint">本次写 {{ plan.add.length }} 条，其余 {{ pending.length - plan.add.length }} 条保存后接着写。</p>
@@ -86,13 +88,14 @@ function undo() { finished.value = false; void run(async () => await undoStory()
       <input v-model="genre" maxlength="40" list="scene-formats" placeholder="留空自动选择，或输入任意形式">
       <datalist id="scene-formats"><option v-for="kind in formatsFor(scene.name)" :key="kind" :value="kind" /></datalist>
     </label>
-    <p v-if="!plan.story" class="hint">例如{{ formatsFor(scene.name).slice(0, 3).join('、') }}。可复制提示词，交给 AI 按实际用途撰写。</p>
-    <ChatAiPanel compact :prompt="prompt" :count="plan.add.length" :storage-key="'kotoba-story-reply-' + scene.id" apply-label="核对并保存文章" :busy="busy" @apply="apply" />
+    <p v-if="!plan.story" class="hint">例如{{ formatsFor(scene.name).slice(0, 3).join('、') }}。</p>
+    <p class="hint">复制任务给 AI Agent，粘贴返回的 JSON。系统会核对正文中的词汇，再更新场景覆盖。</p>
+    <ChatAiPanel compact :prompt="prompt" :count="plan.add.length" :storage-key="'kotoba-story-reply-' + scene.id" apply-label="导入 AI 读物" :busy="busy" @apply="apply" />
   </section>
 
   <article v-for="{ story, used, body, translation, skipped } in shown" :key="story.id" class="card" :aria-label="story.title">
     <h2 lang="ja">{{ story.title }}</h2>
-    <p class="hint">{{ story.genre ? story.genre + ' · ' : '' }}用上了 {{ used }} 条收录的表达{{ story.genre.startsWith('自写 · ') ? '' : ' · AI 辅助，请留意是否自然' }}</p>
+    <p class="hint">{{ story.genre ? story.genre + ' · ' : '' }}用上了 {{ used }} 条收录的表达{{ isManagedStory(story) ? ' · AI 读物' : ' · 历史存档，不计入覆盖' }}</p>
     <div v-for="(line, index) in body" :key="index">
       <p class="story-line" lang="ja"><template v-for="(part, i) in line.parts" :key="i"><RouterLink v-if="part.entryId" :to="'/entry/' + part.entryId">{{ part.text }}</RouterLink><template v-else>{{ part.text }}</template></template> <SpeakButton :text="line.speech" /></p>
       <p v-if="showChinese && line.zh" class="reader-zh">{{ line.zh }}</p>

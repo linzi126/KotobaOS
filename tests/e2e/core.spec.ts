@@ -118,29 +118,31 @@ test('场景演练：看中文说日语，不熟的加入今天的复习', async
   await expect(page.getByText('已加入今天的复习')).toBeVisible()
 })
 
-test('自动整理（离线）：多行输入，自动推测场景，确认卡逐条确认或全部确认，词库检索、编辑和二次确认删除', async ({ page }) => {
+test('自动整理（离线）：多行输入，自动推测场景，预览后逐条收录或全部收录，词库检索、编辑和二次确认删除', async ({ page }) => {
   await page.goto('/#/add')
   await page.getByLabel(/输入日语/).fill('議事録｜会议记录\nお会計お願いします\n議事録')
   await page.reload()
   await expect(page.getByLabel(/输入日语/)).toHaveValue(/議事録/)
-  await page.getByRole('button', { name: '整理', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '待确认 2 条' })).toBeVisible()
-  const first = page.getByRole('article', { name: '待确认：議事録' })
+  await page.getByRole('button', { name: '预览', exact: true }).click()
+  // 首次离线分词最多等 8 秒，等输入框恢复后再核对全部预览。
+  await expect(page.getByLabel(/输入日语/)).toBeEnabled({ timeout: 12_000 })
+  await expect(page.getByRole('heading', { name: '预览 2 条' })).toBeVisible()
+  const first = page.getByRole('article', { name: '预览：議事録' })
   await expect(first).toContainText('会议记录')
   await expect(first).toContainText('会议')
-  const second = page.getByRole('article', { name: '待确认：お会計お願いします' })
+  const second = page.getByRole('article', { name: '预览：お会計お願いします' })
   await expect(second).toContainText('餐厅')
   await expect(second.getByRole('link', { name: '在 MOJi 辞書中查看' })).toHaveAttribute('href', 'https://www.mojidict.com/searchText/' + encodeURIComponent('お会計お願いします'))
-  // 刷新后待确认的草稿仍在。
+  // 刷新后预览的草稿仍在。
   await page.reload()
-  await expect(page.getByRole('heading', { name: '待确认 2 条' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '预览 2 条' })).toBeVisible()
   await second.getByRole('button', { name: '修改' }).click()
   await page.getByLabel('中文意思').fill('麻烦结账')
-  await page.locator('.entry-form').getByRole('button', { name: '确认收录' }).click()
+  await page.locator('.entry-form').getByRole('button', { name: '收录', exact: true }).click()
   await expect(page.getByText('已收录「お会計お願いします」')).toBeVisible()
-  await page.getByRole('article', { name: '待确认：議事録' }).getByRole('button', { name: '确认收录' }).click()
-  await expect(page.getByText('本次共 2 条')).toBeVisible()
-  await expect(page.getByRole('heading', { name: /待确认/ })).toHaveCount(0)
+  await page.getByRole('article', { name: '预览：議事録' }).getByRole('button', { name: '收录', exact: true }).click()
+  await expect(page.getByText('已收录「議事録」')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /预览/ })).toHaveCount(0)
 
   await page.goto('/#/scene/scene-scene:restaurant')
   await expect(page.getByText('麻烦结账')).toBeVisible()
@@ -352,15 +354,17 @@ test('JLPT 词库：按级别浏览、搜索，选词加入学习，撤销上次
   await expect(page.getByLabel('中文意思')).not.toHaveValue('')
 })
 
-test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认卡；设置里批量补中文同样可用', async ({ page, context }) => {
+test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复预览 AI 结果；设置里批量补中文同样可用', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   let requests = 0
   await page.route('https://api.anthropic.com/**', route => { requests++; return route.abort() })
   await page.goto('/#/add')
   await expect(page.getByRole('button', { name: '✨ 整理' })).toHaveCount(0)
   await page.getByLabel(/输入日语/).fill('見直す\n取り急ぎ')
-  await page.getByRole('button', { name: '整理', exact: true }).click()
-  await expect(page.getByRole('article', { name: '待确认：取り急ぎ' })).toBeVisible()
+  await page.getByRole('button', { name: '预览', exact: true }).click()
+  // 首次离线分词最多等 8 秒，等输入框恢复后再核对全部预览。
+  await expect(page.getByLabel(/输入日语/)).toBeEnabled({ timeout: 12_000 })
+  await expect(page.getByRole('article', { name: '预览：取り急ぎ' })).toBeVisible()
 
   await page.getByRole('button', { name: '复制提示词（2 条）' }).click()
   await expect(page.getByText('已复制 2 条的提示词')).toBeVisible()
@@ -379,19 +383,20 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
   await page.getByRole('button', { name: '粘贴 AI 回复（替换）' }).click()
   await expect(page.getByLabel('把 AI 的回复粘贴到这里')).toHaveValue(reply)
   await expect(page.getByText('已粘贴 AI 的回复')).toBeVisible()
-  await page.getByRole('button', { name: '填入确认卡' }).click()
+  await page.getByRole('button', { name: '预览 AI 结果' }).click()
   await expect(page.getByText('已填入 2 条')).toBeVisible()
-  const card = page.getByRole('article', { name: '待确认：取り急ぎ' })
+  const card = page.getByRole('article', { name: '预览：取り急ぎ' })
   await expect(card).toContainText('先简单（回复）')
   await expect(card).toContainText('取り急ぎご連絡まで。')
   await expect(card).toContainText('邮件')
-  const kanji = page.getByRole('article', { name: '待确认：見直す' })
+  const kanji = page.getByRole('article', { name: '预览：見直す' })
   await expect(kanji).toContainText('词性：他动词·五段')
   await expect(kanji).toContainText('JLPT N2 · 考点：自他动词区别')
   await expect(kanji).toContainText('例：彼を見直した。（对他刮目相看。）')
   // 全部补好后提示面板收起，回复框已清空。
   await expect(page.getByLabel('把 AI 的回复粘贴到这里')).toHaveCount(0)
-  await page.getByRole('button', { name: '全部确认' }).click()
+  await page.getByRole('button', { name: '全部收录' }).click()
+  await expect(page.getByText('新增 2 条', { exact: false })).toBeVisible()
   await page.goto('/#/library?q=取り急ぎ')
   await expect(page.locator('.entry-list')).toContainText('先简单（回复）')
 
@@ -417,11 +422,16 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('1. ご確認ください')
   await page.getByLabel('把 AI 的回复粘贴到这里').fill('```json\n{"items":[{"text":"ご確認ください","reading":"ごかくにんください","meaning":"请确认","kind":"phrase","example":"資料をご確認ください。","exampleMeaning":"请确认资料。","note":"商务邮件常用。","scenes":["邮件・文书"]}]}\n```')
   await page.getByRole('button', { name: '填入表单' }).click()
-  await expect(page.getByText('已补全空白项')).toBeVisible()
+  await expect(page.getByText('已填入表单，尚未保存。')).toBeVisible()
   await expect(page.getByLabel('中文意思')).toHaveValue('请确认')
   await expect(page.getByLabel('遇到时的原句 / 例句')).toHaveValue('資料をご確認ください。')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByText('已收录「ご確認ください」')).toBeVisible()
+  await page.getByLabel('日语 *').fill('会議')
+  await page.getByRole('button', { name: 'AI 聊天补全' }).click()
+  await page.getByLabel('把 AI 的回复粘贴到这里').fill(JSON.stringify({ items: [{ text: '会議', meaning: '会议' }] }))
+  await page.getByRole('button', { name: '收录 AI 结果' }).click()
+  await expect(page.getByText('已收录「会議」')).toBeVisible()
   expect(requests).toBe(0)
   // 旧版本保存过的 API Key 会被清掉。
   await page.evaluate(() => localStorage.setItem('kotoba-ai', '{"apiKey":"sk-ant-old"}'))
@@ -430,7 +440,7 @@ test('AI 聊天补全：复制提示词给 AI 聊天，粘贴回复填入确认�
   expect(await page.evaluate(() => localStorage.getItem('kotoba-ai'))).toBeNull()
 })
 
-test('离线词典：收录时模糊查询，看中文意思、日语解释和例句，加入确认卡；中文反查；词条页显示词语关联', async ({ page }) => {
+test('离线词典：收录时模糊查询，看中文意思、日语解释和例句，直接收录；中文反查；词条页显示词语关联', async ({ page }) => {
   await page.goto('/#/add')
   await page.getByLabel(/输入日语/).fill('会計')
   const dict = page.getByRole('region', { name: '词典查询' })
@@ -442,12 +452,12 @@ test('离线词典：收录时模糊查询，看中文意思、日语解释和�
   await expect(sheet.getByRole('heading', { name: '日语解释' })).toBeVisible()
   await expect(sheet.locator('ol.defs[lang="ja"] li').first()).toContainText('支払')
   await expect(sheet.getByText('かいけい', { exact: true })).toBeVisible()
-  await sheet.getByRole('button', { name: '＋ 加入确认卡' }).click()
+  await sheet.getByRole('button', { name: '直接收录' }).click()
   await expect(sheet).toHaveCount(0)
-  const card = page.getByRole('article', { name: '待确认：会計' })
-  await expect(card).toContainText('日语解释：')
-  await card.getByRole('button', { name: '确认收录' }).click()
   await expect(page.getByText('已收录「会計」')).toBeVisible()
+  await page.getByRole('link', { name: '会計', exact: true }).click()
+  await expect(page.locator('main')).toContainText('日语解释：')
+  await page.goto('/#/add')
 
   // 中文反查。
   await page.getByLabel(/输入日语/).fill('结账')
@@ -461,8 +471,10 @@ test('离线词典：收录时模糊查询，看中文意思、日语解释和�
   await expect(rare.getByText('中文维基词典')).toBeVisible()
   await expect(rare.getByText(/无根据的恐惧/)).toBeVisible()
   await expect(rare.locator('ol.defs[lang="ja"]')).toContainText('心配')
-  await rare.getByRole('button', { name: '＋ 加入确认卡' }).click()
-  await expect(page.getByRole('article', { name: '待确认：杞憂' })).toContainText('无根据的恐惧')
+  await rare.getByRole('button', { name: '直接收录' }).click()
+  await expect(page.getByText('已收录「杞憂」')).toBeVisible()
+  await page.getByRole('link', { name: '杞憂', exact: true }).click()
+  await expect(page.locator('main')).toContainText('无根据的恐惧')
 
   // 词条页：词语关联，点未收录的词回到收录页查词典。
   await page.goto('/#/library')

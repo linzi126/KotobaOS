@@ -71,7 +71,7 @@ const items = computed(() => shown.value.map(entry => {
   </nav>
   <div v-if="loaded && options.length" class="reading-tools">
     <RouterLink v-if="managing" :to="'/read/' + id">← 返回读物</RouterLink>
-    <RouterLink v-else-if="scene" :to="{ path: '/read/' + id, query: { tab: 'story' } }">文章管理</RouterLink>
+    <RouterLink v-else-if="scene" :to="{ path: '/read/' + id, query: { tab: 'story' } }">AI 读物管理</RouterLink>
     <button type="button" class="ghost" :aria-pressed="showChinese" @click="showChinese = !showChinese">{{ showChinese ? '隐藏中文' : '显示中文' }}</button>
   </div>
   <template v-if="loaded && !entries.length">
@@ -91,11 +91,11 @@ const items = computed(() => shown.value.map(entry => {
         <p v-if="showChinese && item.zh" class="reader-zh">{{ item.zh }}</p>
         <p class="reader-source">来源：{{ item.source }}</p>
       </div>
-      <p v-if="passages && !passages.length" class="hint">暂无例句。<RouterLink :to="'/entry/' + entry.id">补一句你遇到的原句</RouterLink></p>
+      <p v-if="passages && !passages.length" class="hint">暂无例句。</p>
       <p v-else-if="state.failed" class="hint" role="alert">词典暂时打不开。<button type="button" class="link" @click="load(entry)">重试</button></p>
       <p v-else-if="!passages" class="hint">正在找例句…</p>
     </article>
     <p v-if="supplement.length > limit" class="actions"><button type="button" class="ghost" @click="limit += pageSize">再显示 {{ Math.min(pageSize, supplement.length - limit) }} 条</button></p>
   </section>
-  <p v-if="items.length" class="hint">通用例句仅供参考，不计入场景覆盖。部分 Tatoeba 译文由机器翻译。</p>
+  <p v-if="items.length" class="hint">补充例句不计入 AI 读物覆盖。部分 Tatoeba 译文由机器翻译。</p>
 </template>
