@@ -46,6 +46,30 @@ test('下载慢时先显示正在打开，而不是空白', async ({ page }) => 
   await expect(page.getByText('正在打开…')).toHaveCount(0)
 })
 
+test('打开得慢时，设置页读到存好的每日新词数后跟着更新', async ({ page, context }) => {
+  await page.goto('/#/settings')
+  const daily = page.getByLabel('每天最多学新表达')
+  await daily.fill('3')
+  await daily.blur()
+  await page.waitForTimeout(500)
+  // 另一个页面占住词库 4 秒，界面（最多等 2 秒）会先出来。
+  const holder = await context.newPage()
+  await holder.goto('/manifest.webmanifest')
+  await holder.evaluate(() => new Promise<void>(resolve => {
+    const request = indexedDB.open('kotoba-os')
+    request.onsuccess = () => {
+      const store = request.result.transaction(['settings'], 'readwrite').objectStore('settings')
+      const end = Date.now() + 4000
+      const spin = () => { if (Date.now() < end) store.get('x').onsuccess = spin }
+      spin()
+      resolve()
+    }
+  }))
+  await page.reload()
+  await expect(daily).toHaveValue('10')
+  await expect(daily).toHaveValue('3', { timeout: 8000 })
+})
+
 for (const mode of ['readonly', 'readwrite'] as const) {
   test(`另一个页面占着数据库（${mode}）：新页面和刷新后都不白屏，放开后自动恢复`, async ({ page, context }) => {
     await page.goto('/')
