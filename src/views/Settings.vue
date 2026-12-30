@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import SectionMark from '../components/SectionMark.vue'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { formatTime } from '../data/app-update'
-import { backupFileName, exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
+import { backupFileName, exportBackup, parseBackup, previewRestore, readBackupFile, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
 import { db } from '../data/db'
 import { applyMeanings, needsMeaning, undoDropEnglish, undoMeanings, type MeaningPatch } from '../data/entries'
 import { preferences, savePreferences, speechModes } from '../data/settings'
@@ -19,6 +19,8 @@ import { setTheme, theme, themeLabels, type Theme } from '../theme'
 
 // —— 学习 ——
 const dailyNew = ref(preferences.dailyNew)
+// 打开得慢时界面先出来，读到存好的设置后要跟着更新。
+watch(() => preferences.dailyNew, value => { dailyNew.value = value })
 async function saveDaily() {
   const value = Math.round(Math.min(200, Math.max(0, Number(dailyNew.value) || 0)))
   dailyNew.value = value
@@ -123,7 +125,7 @@ async function chooseFile(event: Event) {
   if (!file) return
   restoring.value = 'reading'
   try {
-    let data: unknown = JSON.parse(await file.text())
+    let data: unknown = readBackupFile(await file.text())
     input.value = ''
     const { decryptBackup, isEncryptedBackup } = await import('../data/backup-crypto')
     if (isEncryptedBackup(data)) data = await decryptBackup(data, password.value)
