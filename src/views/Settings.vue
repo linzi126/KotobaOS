@@ -2,7 +2,7 @@
 import SectionMark from '../components/SectionMark.vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { formatTime } from '../data/app-update'
-import { backupFileName, exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
+import { backupFileName, exportBackup, parseBackup, previewRestore, readBackupFile, restoreBackup, undoLastRestore, type Backup, type RestorePreview } from '../data/backup'
 import { db } from '../data/db'
 import { applyMeanings, needsMeaning, undoDropEnglish, undoMeanings, type MeaningPatch } from '../data/entries'
 import { preferences, savePreferences, speechModes } from '../data/settings'
@@ -123,7 +123,7 @@ async function chooseFile(event: Event) {
   if (!file) return
   restoring.value = 'reading'
   try {
-    let data: unknown = JSON.parse(await file.text())
+    let data: unknown = readBackupFile(await file.text())
     input.value = ''
     const { decryptBackup, isEncryptedBackup } = await import('../data/backup-crypto')
     if (isEncryptedBackup(data)) data = await decryptBackup(data, password.value)

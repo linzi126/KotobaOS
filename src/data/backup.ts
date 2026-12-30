@@ -25,10 +25,30 @@ function unique<T extends { id: string }>(rows: T[], name: string) {
   if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error(name + '中有重复的 ID。')
 }
 
-/** 读取备份：支持新版（v2）和旧版（v1，自动转换）。返回校验后的数据。 */
+export const syncFormat = 'kotoba-os-sync'
+/** GitHub 上的同步文件（kotoba-sync.json）里的备份：备份外面多一层，场景文章单独放。 */
+export function syncedBackup(file: { backup?: unknown; stories?: unknown }) {
+  const backup = (file.backup ?? {}) as { entries?: { id: string }[]; reviewLog?: { entryId: string }[] }
+  // 旧版可能上传过找不到词的复习记录：略过它们，不让整个文件读不出来。
+  const known = new Set(Array.isArray(backup.entries) ? backup.entries.map(entry => entry.id) : [])
+  const reviewLog = Array.isArray(backup.reviewLog) ? backup.reviewLog.filter(log => known.has(log.entryId)) : backup.reviewLog
+  return { ...backup, reviewLog, stories: file.stories ?? [] }
+}
+
+/** 选中的文件不是 JSON 时说明原因；在 GitHub 网页上「另存为」得到的是网页。 */
+export function readBackupFile(text: string): unknown {
+  try { return JSON.parse(text) } catch {
+    throw new Error(/^\s*</u.test(text)
+      ? '这是一个网页，不是备份文件。在 GitHub 上打开 kotoba-sync.json，点右上角的下载按钮，再选下载好的文件。'
+      : '这个文件不完整或不是备份文件，请重新下载后再试。')
+  }
+}
+
+/** 读取备份：支持新版（v2）、旧版（v1，自动转换）和 GitHub 上的同步文件。返回校验后的数据。 */
 export function parseBackup(value: unknown): Backup & { legacy: boolean } {
+  if (typeof value === 'object' && value !== null && (value as { format?: unknown }).format === syncFormat) return parseBackup(syncedBackup(value))
   if (typeof value !== 'object' || value === null || (value as { format?: unknown }).format !== 'kotoba-os') {
-    throw new Error('这不是 Kotoba OS 的备份文件。')
+    throw new Error('这不是ことば帖的备份文件。请选「导出到本地」得到的文件，或 GitHub 上的 kotoba-sync.json。')
   }
   const version = (value as { version?: unknown }).version
   let backup: Backup

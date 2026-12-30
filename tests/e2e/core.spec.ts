@@ -203,6 +203,12 @@ test('备份下载后在另一台设备预览并恢复，可以撤销', async ({
   try {
     const second = await other.newPage()
     await second.goto('/#/settings')
+    // 从 GitHub 下载的同步文件也能直接恢复。
+    const { stories, ...backup } = content
+    const synced = { format: 'kotoba-os-sync', version: 1, savedAt: content.exportedAt, backup, stories, deleted: { scenes: {}, entries: {}, reviewLog: {}, stories: {} } }
+    await second.locator('input[type="file"]').setInputFiles({ name: 'kotoba-sync.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(synced)) })
+    await expect(second.getByText('词汇：新增 1 条', { exact: true })).toBeVisible()
+    await second.getByRole('button', { name: '取消', exact: true }).click()
     await second.locator('input[type="file"]').setInputFiles(file)
     await expect(second.getByText('词汇：新增 1 条', { exact: true })).toBeVisible()
     // 别的页面占着词库时：说明在等什么，空出来后自动完成。

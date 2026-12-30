@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { Rating } from 'ts-fsrs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { exportBackup, parseBackup, previewRestore, restoreBackup, undoLastRestore } from '../src/data/backup'
+import { exportBackup, parseBackup, previewRestore, readBackupFile, restoreBackup, undoLastRestore } from '../src/data/backup'
 import { decryptBackup, encryptBackup, isEncryptedBackup } from '../src/data/backup-crypto'
 import { KotobaDB } from '../src/data/db'
 import { addEntry, updateEntry, type EntryInput } from '../src/data/entries'
@@ -64,12 +64,28 @@ describe('备份与恢复', () => {
     await restoreBackup(parsed, target)
     expect(await target.entries.count()).toBe(1)
 
-    expect(() => parseBackup({ hello: 1 })).toThrow('不是 Kotoba OS')
+    expect(() => parseBackup({ hello: 1 })).toThrow('不是ことば帖的备份文件')
     const good = await exportBackup(source)
     expect(() => parseBackup({ ...good, entries: [{ id: 'x' }] })).toThrow('无法通过校验')
     const entry = await addEntry({ ...base, text: 'テスト' }, source)
     const withOrphan = { ...(await exportBackup(source)), reviewLog: [{ id: 'r', entryId: 'missing', rating: 3, mode: 'recognize', before: entry.card, createdAt: entry.createdAt }] }
     expect(() => parseBackup(withOrphan)).toThrow('不存在的表达')
+  })
+
+  it('读取从 GitHub 下载的同步文件；选错文件时说明原因', async () => {
+    await addEntry({ ...base, text: '見積もり' }, source)
+    const backup = await exportBackup(source)
+    const orphan = { id: 'r', entryId: 'missing', rating: 3, mode: 'recognize', before: backup.entries[0]!.card, createdAt: backup.exportedAt }
+    const file = { format: 'kotoba-os-sync', version: 1, savedAt: backup.exportedAt, backup: { ...backup, reviewLog: [orphan], stories: undefined }, stories: [], deleted: {} }
+    const parsed = parseBackup(readBackupFile(JSON.stringify(file)))
+    expect(parsed.reviewLog).toEqual([])
+    await restoreBackup(parsed, target)
+    expect((await target.entries.toArray()).map(entry => entry.text)).toEqual(['見積もり'])
+    // 同一份数据再导出、再恢复时没有变化。
+    expect((await previewRestore(parsed, target)).entries).toMatchObject({ add: 0, same: 1 })
+    expect(() => parseBackup({ format: 'kotoba-os-sync' })).toThrow('不是ことば帖的备份文件')
+    expect(() => readBackupFile('<!DOCTYPE html>')).toThrow('这是一个网页')
+    expect(() => readBackupFile('{"format":')).toThrow('不完整')
   })
 
   it('加密备份使用随机盐和 IV，拒绝错误口令与篡改，解密后内容一致', async () => {
